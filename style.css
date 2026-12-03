@@ -91,6 +91,14 @@ input[type="number"] {
   color: #666;
 }
 
+.status-text.is-error {
+  color: #c62828;
+}
+
+#score-area .placeholder.is-error {
+  color: #c62828;
+}
+
 .param-row {
   margin-bottom: 8px;
 }

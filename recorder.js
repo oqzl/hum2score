@@ -6,6 +6,9 @@
 
 const MAX_DURATION_SEC = 15;
 
+/** 解析用にリサンプルするサンプルレート(Hz)。解析した音声の長さ(秒) = サンプル数 / この値 */
+export const ANALYSIS_SAMPLE_RATE = 22050;
+
 let mediaRecorder = null;
 let audioChunks = [];
 let timerIntervalId = null;
@@ -137,7 +140,7 @@ export function stop() {
  * @returns {Promise<Float32Array>}
  */
 export async function resample(audioBuffer) {
-  const targetSampleRate = 22050;
+  const targetSampleRate = ANALYSIS_SAMPLE_RATE;
   const duration = audioBuffer.duration;
   const targetLength = Math.ceil(duration * targetSampleRate);
 
