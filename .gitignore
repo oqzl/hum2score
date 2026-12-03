@@ -1,0 +1,17 @@
+# 依存パッケージ（vendor/ へコピーした分だけをコミットする）
+node_modules/
+package-lock.json
+
+# macOS / エディタ
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# ログ・一時ファイル
+*.log
+tmp/
+work/
+
+# 生成物の作業コピー
+*.svg.bak

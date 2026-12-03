@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "@sightread/lilypond-wasm": "^0.2.0"
+  }
+}
