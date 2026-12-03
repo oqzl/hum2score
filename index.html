@@ -26,10 +26,17 @@
 
     <section id="sec-params">
       <h2 class="section-heading">2. 楽譜にする</h2>
-      <label for="bpm-input">BPM</label>
-      <input id="bpm-input" type="number" value="120" min="40" max="240">
-      <button id="btn-convert" disabled>楽譜にする</button>
-      <span id="convert-status" class="status-text">まだ録音がありません</span>
+      <div class="param-row">
+        <label for="a4-input">基準ピッチ A4（Hz）</label>
+        <input id="a4-input" type="number" value="440" min="415" max="450" step="1">
+      </div>
+      <div class="param-row">
+        <label for="bpm-input">BPM</label>
+        <input id="bpm-input" type="number" value="120" min="40" max="240">
+        <button id="btn-convert" disabled>楽譜にする</button>
+        <span id="convert-status" class="status-text">まだ録音がありません</span>
+      </div>
+      <p id="pitch-summary" class="pitch-summary" hidden></p>
     </section>
 
     <section id="sec-score">

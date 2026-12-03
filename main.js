@@ -55,6 +55,81 @@ const btnDlLy = document.getElementById('btn-dl-ly');
 const btnDlMidi = document.getElementById('btn-dl-midi');
 const btnSample = document.getElementById('btn-sample');
 const playerContainer = document.getElementById('player-container');
+const a4Input = document.getElementById('a4-input');
+const pitchSummary = document.getElementById('pitch-summary');
+
+const A4_MIN = 415;
+const A4_MAX = 450;
+let analysisId = 0; // 古い解析結果が新しい録音を上書きしないための番号
+
+// 基準ピッチ欄の表示
+function showPitchSummary(message, isError = false) {
+  pitchSummary.textContent = message;
+  pitchSummary.classList.toggle('is-error', isError);
+  pitchSummary.hidden = false;
+}
+
+// 基準ピッチ A4 の入力値。範囲外・空欄・小数なら null
+function readReferenceA4() {
+  const v = Number(a4Input.value);
+  if (a4Input.value.trim() === '' || !Number.isInteger(v) || v < A4_MIN || v > A4_MAX) return null;
+  return v;
+}
+
+// 保持している解析結果から、基準ピッチを使って音名を付け直して表示する。録音は再解析しない。
+function refreshNoteNames() {
+  const a4 = readReferenceA4();
+  if (a4 === null) {
+    showPitchSummary(`基準ピッチは ${A4_MIN}〜${A4_MAX} Hz の整数で入力してください。`, true);
+    return;
+  }
+  const voiced = pitch.framesToNotes(pitchFrames, a4).filter(n => n.midi !== null);
+  if (voiced.length === 0) {
+    showPitchSummary('録音から音の高さを検出できませんでした。', true);
+    return;
+  }
+  // いちばん多く出た音を代表にする
+  const counts = new Map();
+  for (const n of voiced) counts.set(n.midi, (counts.get(n.midi) || 0) + 1);
+  const topMidi = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const same = voiced.filter(n => n.midi === topMidi);
+  const cents = Math.round(same.reduce((s, n) => s + n.cents, 0) / same.length);
+  const sign = cents > 0 ? '+' : '';
+  showPitchSummary(`基準 A4 = ${a4}Hz で判定: いちばん多い音は ${same[0].name}（${sign}${cents}セント）`);
+}
+
+// 録音を解析して結果を保持し、音名を表示する
+async function analyzeRecording() {
+  const myId = ++analysisId;
+  showPitchSummary('録音を解析中...');
+  try {
+    await new Promise(r => setTimeout(r, 0)); // 「解析中」を先に描画させる
+    const samples = await recorder.resample(recordedAudio);
+    await new Promise(r => setTimeout(r, 0));
+    const frames = pitch.detectPitch(samples);
+    if (myId !== analysisId) return;
+    pitchFrames = frames;
+    refreshNoteNames();
+  } catch (err) {
+    if (myId !== analysisId) return;
+    console.error('解析エラー:', err);
+    pitchFrames = null;
+    showPitchSummary('録音の解析に失敗しました: ' + err.message, true);
+  }
+}
+
+// 基準ピッチの変更
+a4Input.addEventListener('change', () => {
+  if (readReferenceA4() === null) {
+    showPitchSummary(`基準ピッチは ${A4_MIN}〜${A4_MAX} Hz の整数で入力してください。`, true);
+    return;
+  }
+  if (pitchFrames) {
+    refreshNoteNames(); // 再録音せず、保持した解析結果から更新
+  } else {
+    showPitchSummary(`基準ピッチを ${a4Input.value}Hz に設定しました。録音すると、この値を基準に音名を判定します。`);
+  }
+});
 
 // エラー表示ヘルパー
 function showMicError(message, showSampleGuide = false) {
@@ -79,6 +154,10 @@ btnRecord.addEventListener('click', async () => {
     recordStatus.textContent = '録音中... 0秒';
     micError.hidden = true;
     playbackRow.hidden = true;
+    // 前の録音の解析結果は破棄する
+    analysisId++;
+    pitchFrames = null;
+    pitchSummary.hidden = true;
 
     await recorder.start(
       ({ elapsed }) => {
@@ -160,6 +239,8 @@ function onRecordingComplete() {
   // デバッグ用にグローバル公開
   window.recordedAudio = recordedAudio;
   window.recorder = recorder;
+
+  analyzeRecording();
 }
 
 // 録音再生

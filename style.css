@@ -91,6 +91,20 @@ input[type="number"] {
   color: #666;
 }
 
+.param-row {
+  margin-bottom: 8px;
+}
+
+.pitch-summary {
+  margin: 8px 0 0 0;
+  font-size: 14px;
+  color: #555;
+}
+
+.pitch-summary.is-error {
+  color: #c62828;
+}
+
 .error-box {
   margin-top: 12px;
   padding: 12px;
