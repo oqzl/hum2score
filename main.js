@@ -3,6 +3,9 @@
  * 責務：UI 配線と状態管理
  *
  * 状態：未録音 / 録音あり / 変換中 / 表示中 / エラー
+ *
+ * 未実装の機能（「楽譜にする」「.ly / MIDI ダウンロード」）のボタンは、index.html で
+ * 無効のまま「（未実装）」と表示している。T13 / T14 で実装するときに、有効化と配線をここへ足す。
  */
 
 import * as recorder from './recorder.js';
@@ -32,7 +35,8 @@ const SAMPLE_NOTES = {
 
 // 状態
 let recordedAudio = null;
-let pitchFrames = null;
+let pitchFrames = null;     // ピッチ検出の結果（周波数）。録音ごとに 1 回だけ作る
+let smoothedFrames = null;  // MIDI ノート番号にして平滑化した結果。基準ピッチ A4 を変えると作り直す
 let currentNotesJson = null;
 let currentLilypondSource = null;
 let currentSvg = null;
@@ -45,14 +49,14 @@ const recordStatus = document.getElementById('record-status');
 const btnPlayRecording = document.getElementById('btn-play-recording');
 const playbackRow = document.getElementById('playback-row');
 const micError = document.getElementById('mic-error');
+const recordError = document.getElementById('record-error');
+const recordErrorMessage = document.getElementById('record-error-message');
+const btnRetryDecode = document.getElementById('btn-retry-decode');
 const bpmInput = document.getElementById('bpm-input');
-const btnConvert = document.getElementById('btn-convert');
 const convertStatus = document.getElementById('convert-status');
 const scoreArea = document.getElementById('score-area');
 const secOutput = document.getElementById('sec-output');
 const btnPlayScore = document.getElementById('btn-play-score');
-const btnDlLy = document.getElementById('btn-dl-ly');
-const btnDlMidi = document.getElementById('btn-dl-midi');
 const btnSample = document.getElementById('btn-sample');
 const playerContainer = document.getElementById('player-container');
 const a4Input = document.getElementById('a4-input');
@@ -76,13 +80,17 @@ function readReferenceA4() {
   return v;
 }
 
-// 保持している解析結果から、基準ピッチを使って音名を付け直して表示する。録音は再解析しない。
+// 保持している解析結果から、基準ピッチを使って MIDI ノート番号への換算・平滑化と音名の表示をやり直す。
+// 録音は再解析しない。
 function refreshNoteNames() {
   const a4 = readReferenceA4();
   if (a4 === null) {
     showPitchSummary(`基準ピッチは ${A4_MIN}〜${A4_MAX} Hz の整数で入力してください。`, true);
     return;
   }
+  // MIDI ノート番号への換算は、画面の基準ピッチ A4 の値で行う
+  smoothedFrames = notes.smoothPitch(pitchFrames, a4);
+
   const voiced = pitch.framesToNotes(pitchFrames, a4).filter(n => n.midi !== null);
   if (voiced.length === 0) {
     showPitchSummary('録音から音の高さを検出できませんでした。', true);
@@ -114,6 +122,7 @@ async function analyzeRecording() {
     if (myId !== analysisId) return;
     console.error('解析エラー:', err);
     pitchFrames = null;
+    smoothedFrames = null;
     showPitchSummary('録音の解析に失敗しました: ' + err.message, true);
   }
 }
@@ -153,22 +162,22 @@ btnRecord.addEventListener('click', async () => {
     recordStatus.hidden = false;
     recordStatus.textContent = '録音中... 0秒';
     micError.hidden = true;
+    recordError.hidden = true;
     playbackRow.hidden = true;
     // 前の録音の解析結果は破棄する
     analysisId++;
     pitchFrames = null;
+    smoothedFrames = null;
     pitchSummary.hidden = true;
 
     await recorder.start(
       ({ elapsed }) => {
         recordStatus.textContent = `録音中... ${elapsed}秒`;
       },
-      async () => {
+      () => {
         // 15秒自動停止
         recordStatus.textContent = '最大録音時間に達しました。停止しています...';
-        const audioBuffer = await recorder.stop();
-        recordedAudio = audioBuffer;
-        onRecordingComplete();
+        finishRecording();
       }
     );
   } catch (err) {
@@ -208,19 +217,56 @@ btnRecord.addEventListener('click', async () => {
   }
 });
 
-// 録音停止
-btnStop.addEventListener('click', async () => {
+// 録音停止（停止ボタンと 15 秒の自動停止で共通）。失敗しても画面を固めず、理由を表示する。
+async function finishRecording() {
+  btnStop.disabled = true;
+  recordStatus.textContent = '停止中...';
+  recordError.hidden = true;
   try {
-    btnStop.disabled = true;
-    recordStatus.textContent = '停止中...';
-    const audioBuffer = await recorder.stop();
-    recordedAudio = audioBuffer;
+    recordedAudio = await recorder.stop();
     onRecordingComplete();
   } catch (err) {
-    console.error('停止エラー:', err);
-    recordStatus.textContent = 'エラー: ' + err.message;
-    // エラー時も停止ボタンを有効に戻す（再試行可能にする）
-    btnStop.disabled = false;
+    onRecordingFailed(err);
+  }
+}
+
+btnStop.addEventListener('click', finishRecording);
+
+// 停止・読み込みの失敗を画面に出す。録音の生データは recorder が保持しているので、読み直せる。
+function onRecordingFailed(err) {
+  console.error('録音の停止・読み込みエラー:', err);
+
+  // 次の操作ができる状態に戻す（「停止中...」のまま固めない）
+  btnRecord.disabled = false;
+  btnRecord.hidden = false;
+  btnStop.disabled = false;
+  btnStop.hidden = true;
+  btnRetryDecode.disabled = false;
+  playbackRow.hidden = true;
+
+  const reason = err && err.name === 'EncodingError'
+    ? 'この録音データを音声として読み込めませんでした。'
+    : (err && err.message) || '原因は分かりません。';
+  const canRetry = recorder.hasPendingRecording();
+
+  recordStatus.textContent = '録音の読み込みに失敗しました';
+  recordErrorMessage.textContent = canRetry
+    ? `${reason} 録音データは残してあります。「録音をもう一度読み込む」を押すか、録音し直してください。`
+    : `${reason} もう一度録音してください。`;
+  btnRetryDecode.hidden = !canRetry;
+  recordError.hidden = false;
+}
+
+// 失敗した録音データを読み直す（録音し直さない）
+btnRetryDecode.addEventListener('click', async () => {
+  btnRetryDecode.disabled = true;
+  recordStatus.textContent = '録音を読み込み中...';
+  recordError.hidden = true;
+  try {
+    recordedAudio = await recorder.decodeRecording();
+    onRecordingComplete();
+  } catch (err) {
+    onRecordingFailed(err);
   }
 });
 
@@ -230,15 +276,17 @@ function onRecordingComplete() {
   btnRecord.hidden = false;
   btnStop.disabled = false;  // 次回録音のために戻す
   btnStop.hidden = true;
+  recordError.hidden = true;
   recordStatus.textContent = `録音完了（${recordedAudio.duration.toFixed(1)}秒）`;
   playbackRow.hidden = false;
-  btnConvert.disabled = false;
-  convertStatus.textContent = '';
+  // 「楽譜にする」は未実装なので有効にしない。状態表示にもそのまま書く。
+  convertStatus.textContent = '録音できました。「楽譜にする」はまだ使えません（未実装）。';
   console.log('録音完了:', recordedAudio.duration, '秒', recordedAudio.sampleRate, 'Hz');
-  
+
   // デバッグ用にグローバル公開
   window.recordedAudio = recordedAudio;
   window.recorder = recorder;
+  window.getSmoothedFrames = () => smoothedFrames;
 
   analyzeRecording();
 }
@@ -258,12 +306,6 @@ btnPlayRecording.addEventListener('click', async () => {
   }
 });
 
-// 楽譜変換
-// TODO: T13 で録音からの変換パイプラインを接続
-btnConvert.addEventListener('click', async () => {
-  console.log('楽譜にするボタン（T13 で実装予定）');
-});
-
 // BPM 変更時の再量子化
 bpmInput.addEventListener('change', () => {
   // TODO: T13 で BPM 変更時の再量子化を実装
@@ -280,48 +322,34 @@ btnPlayScore.addEventListener('click', async () => {
   }
 });
 
-// .ly ダウンロード
-btnDlLy.addEventListener('click', () => {
-  // TODO: T14 で実装
-  console.log('.ly ダウンロード（未実装）');
-});
-
-// MIDI ダウンロード
-btnDlMidi.addEventListener('click', () => {
-  // TODO: T14 で実装
-  console.log('MIDI ダウンロード（未実装）');
-});
-
 // サンプル旋律で試す
 btnSample.addEventListener('click', async () => {
   try {
     btnSample.disabled = true;
     convertStatus.textContent = 'サンプル旋律を処理中...';
-    
+
     // notes.json をセット
     currentNotesJson = SAMPLE_NOTES;
-    
+
     // .ly 生成
     currentLilypondSource = lilypond.generateLilypond(currentNotesJson);
     console.log('Generated .ly:', currentLilypondSource);
-    
+
     // WASM 描画
     const result = await lilypond.renderSVG(currentLilypondSource, (progress) => {
       convertStatus.textContent = progress.message || '描画中...';
     });
-    
+
     currentSvg = result.svg;
     currentMidiBytes = result.midi;
-    
+
     // 楽譜を表示
     scoreArea.innerHTML = currentSvg;
-    
-    // 状態更新
+
+    // 状態更新（.ly / MIDI のダウンロードは未実装のため、ボタンは無効のまま）
     convertStatus.textContent = '完了';
     btnPlayScore.disabled = false;
-    btnDlLy.disabled = false;
-    btnDlMidi.disabled = false;
-    
+
     console.log('楽譜表示完了');
   } catch (err) {
     console.error('サンプル処理エラー:', err);

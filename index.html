@@ -22,6 +22,10 @@
         <button id="btn-play-recording">録音を再生</button>
       </div>
       <div id="mic-error" class="error-box" hidden></div>
+      <div id="record-error" class="error-box" hidden>
+        <p id="record-error-message"></p>
+        <button id="btn-retry-decode" hidden>録音をもう一度読み込む</button>
+      </div>
     </section>
 
     <section id="sec-params">
@@ -33,7 +37,7 @@
       <div class="param-row">
         <label for="bpm-input">BPM</label>
         <input id="bpm-input" type="number" value="120" min="40" max="240">
-        <button id="btn-convert" disabled>楽譜にする</button>
+        <button id="btn-convert" disabled>楽譜にする（未実装）</button>
         <span id="convert-status" class="status-text">まだ録音がありません</span>
       </div>
       <p id="pitch-summary" class="pitch-summary" hidden></p>
@@ -49,8 +53,8 @@
     <section id="sec-output">
       <h2 class="section-heading">4. 再生とダウンロード</h2>
       <button id="btn-play-score" disabled>再生</button>
-      <button id="btn-dl-ly" disabled>.ly をダウンロード</button>
-      <button id="btn-dl-midi" disabled>MIDI をダウンロード</button>
+      <button id="btn-dl-ly" disabled>.ly をダウンロード（未実装）</button>
+      <button id="btn-dl-midi" disabled>MIDI をダウンロード（未実装）</button>
       <div id="player-container" hidden style="margin-top: 16px;">
         <midi-player id="midi-player" sound-font="https://storage.googleapis.com/magentadata/js/soundfonts/sgm_plus"></midi-player>
       </div>

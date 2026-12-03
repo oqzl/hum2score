@@ -72,6 +72,43 @@ function summarize(freq, refA4) {
     `期待 ${expected.join(' ')} / 検出 ${detected.join(' ')}`);
 }
 
+// ── +30 セントずらし(基準 440 のまま、半音の半分未満のずれ)──
+{
+  const shift = Math.pow(2, 30 / 1200); // +30 セントの周波数比
+
+  const s = summarize(440 * shift, 440);
+  check('A4 を +30 セントずらしても A4', s.names.length === 1 && s.names[0] === 'A4', `音名 ${s.names.join(',')}`);
+  check('A4 を +30 セントずらすと +30 セント前後(許容 ±3)', Math.abs(s.centsMean - 30) <= 3,
+    `平均 ${s.centsMean.toFixed(2)} (範囲 ${s.centsMin.toFixed(2)}〜${s.centsMax.toFixed(2)}) 有声 ${s.voiced}/${s.total}`);
+
+  // ドレミファソラシド全体を +30 セントずらしても、音名列は変わらない
+  const scale = [60, 62, 64, 65, 67, 69, 71, 72];
+  const noteSec = 0.3;
+  const parts = scale.map(m => sine(midiToFreq(m) * shift, noteSec));
+  const all = new Float32Array(parts.reduce((t, p) => t + p.length, 0));
+  let off = 0;
+  for (const p of parts) { all.set(p, off); off += p.length; }
+  const notes = framesToNotes(detectPitch(all), 440);
+  const detected = scale.map((_, i) => {
+    // 窓の中心時刻になったので、各音の中ほど(25%〜75%)の有声フレームで判定する
+    const seg = notes.filter(n => n.midi !== null &&
+      n.time >= i * noteSec + noteSec * 0.25 && n.time < i * noteSec + noteSec * 0.75);
+    const count = new Map();
+    for (const n of seg) count.set(n.name, (count.get(n.name) || 0) + 1);
+    return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '?';
+  });
+  const expected = scale.map(m => freqToNote(midiToFreq(m), 440).name);
+  check('ドレミ全体を +30 セントずらしても音名列が一致', detected.join(' ') === expected.join(' '),
+    `期待 ${expected.join(' ')} / 検出 ${detected.join(' ')}`);
+  // 音の境界では窓に 2 つの音が混ざり、セントが散らばる(-50〜+46)のは自然なので、
+  // 各音の中ほど(25%〜75%)の有声フレームだけで平均する
+  const inner = notes.filter(n => n.midi !== null &&
+    (n.time % noteSec) >= noteSec * 0.25 && (n.time % noteSec) < noteSec * 0.75);
+  const meanCents = inner.reduce((t, n) => t + n.cents, 0) / inner.length;
+  check('ドレミ全体の +30 セントずらしが、各音の中ほどで平均 +30 セント前後(許容 ±3)',
+    Math.abs(meanCents - 30) <= 3, `平均 ${meanCents.toFixed(2)} (${inner.length} フレーム)`);
+}
+
 // ── 追加: 基準ピッチ ────────────────────────────
 {
   // 理論値: 442Hz は 440 基準で +7.85 セント
@@ -106,6 +143,9 @@ function summarize(freq, refA4) {
   let threw = false;
   try { freqToNote(440, 0); } catch { threw = true; }
   check('freqToNote: 基準が 0 以下なら例外', threw);
+  const throwsOf = (fn) => { try { fn(); return false; } catch { return true; } };
+  check('freqToNote: 基準を省略すると例外(440 を黙って仮定しない)', throwsOf(() => freqToNote(440)));
+  check('framesToNotes: 基準を省略すると例外', throwsOf(() => framesToNotes([{ time: 0, freq: 440 }])));
 }
 
 console.log(failed === 0 ? '\n全テスト合格' : `\n${failed} 件失敗`);

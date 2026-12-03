@@ -31,6 +31,7 @@ export async function start(onTick, onAutoStop) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
 
   audioChunks = [];
+  pendingBlob = null; // 新しく録音し直すので、読み込み待ちの前の録音は手放す
   mediaRecorder = new MediaRecorder(stream);
 
   mediaRecorder.addEventListener('dataavailable', (e) => {
@@ -55,7 +56,37 @@ export async function start(onTick, onAutoStop) {
 }
 
 /**
- * 録音を停止し AudioBuffer を返す
+ * 録音を止めた直後の生データ。デコードに失敗しても捨てず、decodeRecording() で読み直せる。
+ * 次の start() か、デコードに成功したときに手放す。
+ * @type {Blob|null}
+ */
+let pendingBlob = null;
+
+/** デコード待ちの録音データがあるか（失敗後の再試行ができるか） */
+export function hasPendingRecording() {
+  return pendingBlob !== null;
+}
+
+/**
+ * 保持している録音データを AudioBuffer にする。成功したらデータを手放し、失敗したら保持したままにする。
+ * @returns {Promise<AudioBuffer>}
+ */
+export async function decodeRecording() {
+  if (!pendingBlob) throw new Error('読み込む録音データがありません');
+  const audioCtx = new AudioContext();
+  try {
+    const arrayBuffer = await pendingBlob.arrayBuffer();
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    pendingBlob = null;
+    return audioBuffer;
+  } finally {
+    await audioCtx.close().catch(() => {});
+  }
+}
+
+/**
+ * 録音を停止し AudioBuffer を返す。
+ * 録音の生データは pendingBlob に残るので、デコードで失敗しても decodeRecording() でやり直せる。
  * @returns {Promise<AudioBuffer>}
  */
 export function stop() {
@@ -70,23 +101,33 @@ export function stop() {
     timerIntervalId = null;
     autoStopTimeoutId = null;
 
-    mediaRecorder.addEventListener('stop', async () => {
-      // マイクを解放
-      mediaRecorder.stream.getTracks().forEach(t => t.stop());
+    const recorderInUse = mediaRecorder;
 
-      try {
-        const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType });
-        const arrayBuffer = await blob.arrayBuffer();
-        const audioCtx = new AudioContext();
-        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-        await audioCtx.close();
-        resolve(audioBuffer);
-      } catch (err) {
-        reject(err);
-      }
+    recorderInUse.addEventListener('error', (e) => {
+      recorderInUse.stream.getTracks().forEach(t => t.stop());
+      reject(e.error || new Error('録音中にエラーが発生しました'));
     }, { once: true });
 
-    mediaRecorder.stop();
+    recorderInUse.addEventListener('stop', () => {
+      // マイクを解放
+      recorderInUse.stream.getTracks().forEach(t => t.stop());
+
+      const blob = new Blob(audioChunks, { type: recorderInUse.mimeType });
+      if (blob.size === 0) {
+        pendingBlob = null;
+        reject(new Error('録音データが空でした'));
+        return;
+      }
+      pendingBlob = blob;
+      decodeRecording().then(resolve, reject);
+    }, { once: true });
+
+    try {
+      recorderInUse.stop();
+    } catch (err) {
+      recorderInUse.stream.getTracks().forEach(t => t.stop());
+      reject(err);
+    }
   });
 }
 

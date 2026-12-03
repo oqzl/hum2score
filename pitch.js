@@ -2,6 +2,7 @@
  * pitch.js
  * 責務：f0 抽出（自己相関ベース）
  * 入力 → 出力：Float32Array(22050Hz) → フレーム列 { time, freq } (freq は null = 無声)
+ *   time は分析窓の中心の時刻（秒）。先頭フレームは 1024 サンプル ≒ 46ms から始まる
  *
  * 設定値（tech.md 準拠）：
  *   フレーム長 2048、ホップ 256（≒11.6ms）
@@ -121,7 +122,9 @@ export function detectPitch(samples) {
     
     const frame = samples.slice(start, end);
     const freq = estimateF0(frame);
-    const time = start / SAMPLE_RATE;
+    // 時刻は窓の中心。窓の先頭にすると、窓が次の音にかかった時点で切り替わりが検出され、
+    // 音の開始が窓の半分(約 46ms)以上早く出てしまう。
+    const time = (start + FRAME_SIZE / 2) / SAMPLE_RATE;
     
     frames.push({ time, freq });
   }
@@ -142,12 +145,13 @@ export function midiToName(midi) {
 
 /**
  * 周波数 → 最も近い音名とセント誤差。基準ピッチ A4 を引数で受け取る。
+ * 既定値は持たない（440 を黙って仮定せず、呼び出し側が画面の値を渡す）。
  * @param {number} freq - 周波数（Hz）
- * @param {number} refA4 - A4 の基準周波数（Hz）。既定 440
+ * @param {number} refA4 - A4 の基準周波数（Hz）。必須
  * @returns {{midi: number, name: string, cents: number}}
  *   cents は最も近い音からのずれ（-50 〜 +50）
  */
-export function freqToNote(freq, refA4 = 440) {
+export function freqToNote(freq, refA4) {
   if (!(freq > 0) || !(refA4 > 0)) {
     throw new Error('freq と refA4 は正の数で指定してください');
   }
@@ -159,10 +163,11 @@ export function freqToNote(freq, refA4 = 440) {
 /**
  * フレーム列 → 音名つきフレーム列。基準ピッチだけ変えて再計算できる純粋関数。
  * @param {Array<{time: number, freq: number|null}>} frames
- * @param {number} refA4
+ * @param {number} refA4 - A4 の基準周波数（Hz）。必須（全フレームが無声でも検査する）
  * @returns {Array<{time: number, midi: number|null, name: string|null, cents: number|null}>}
  */
-export function framesToNotes(frames, refA4 = 440) {
+export function framesToNotes(frames, refA4) {
+  if (!(refA4 > 0)) throw new Error('refA4（基準ピッチ A4）は正の数で指定してください');
   return frames.map(({ time, freq }) => {
     if (freq === null) return { time, midi: null, name: null, cents: null };
     return { time, ...freqToNote(freq, refA4) };

@@ -6,77 +6,139 @@
  * .ly 仕様（tech.md 準拠）：
  *   - \version "2.26.0"
  *   - \relative c' 表記、原則シャープ表記
- *   - 小節境界ではタイで分割
+ *   - 4/4 拍子。小節境界をまたぐ音はタイで分割する
+ *
+ * generateLilypond は DOM に触らない純粋関数。renderSVG だけがブラウザの WASM を使う。
  */
 
-// MIDI ノート番号 → LilyPond 音名（\relative c' 基準、オクターブ記号なし版）
-// C4=60 を基準とし、相対的な音程差で音名を決定
-const MIDI_TO_PITCH_CLASS = ['c', 'cis', 'd', 'dis', 'e', 'f', 'fis', 'g', 'gis', 'a', 'ais', 'b'];
+/** 4/4 拍子の 1 小節 = 16 分音符 16 個 */
+const BAR_UNITS = 16;
 
-function midiToPitchName(midi) {
-  const pitchClass = MIDI_TO_PITCH_CLASS[midi % 12];
-  const octave = Math.floor(midi / 12) - 5; // C4(60) = octave 0 in LilyPond absolute
-  return { pitchClass, octave };
+/** 原則シャープ表記の音名（ピッチクラス 0〜11 = C〜B） */
+const SHARP_NAMES = ['c', 'cis', 'd', 'dis', 'e', 'f', 'fis', 'g', 'gis', 'a', 'ais', 'b'];
+
+/** 音名の頭文字 → 階名の番号（五線上の位置。C=0 … B=6） */
+const LETTER_INDEX = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
+
+/**
+ * 1 つの音符・休符として書ける長さ（16 分単位）→ LilyPond の音価。大きい順。
+ * 付点は 1 つまで。これ以外の長さは、タイでつないだ複数の音符に分けて書く。
+ */
+const WRITABLE_DURATIONS = [
+  [16, '1'], [12, '2.'], [8, '2'], [6, '4.'], [4, '4'], [3, '8.'], [2, '8'], [1, '16'],
+];
+
+/** \relative c' の基準音 c'（C4 = MIDI 60）の五線上の通し番号。通し番号 = オクターブ × 7 + 階名 */
+const RELATIVE_START_INDEX = 4 * 7 + 0;
+
+/** MIDI ノート番号 → { name: シャープ表記の音名, index: 五線上の通し番号 } */
+function spell(midi) {
+  const name = SHARP_NAMES[((midi % 12) + 12) % 12];
+  const octave = Math.floor(midi / 12) - 1; // C4 = 60 → 4
+  return { name, index: octave * 7 + LETTER_INDEX[name[0]] };
 }
 
-// \relative c' での相対表記変換
-function relativePitch(prevMidi, currentMidi) {
-  const { pitchClass, octave } = midiToPitchName(currentMidi);
-  if (prevMidi === null) {
-    // 最初の音: c'(60) を基準とした絶対位置
-    const diff = currentMidi - 60; // C4 からの半音差
-    const octaveMarks = diff >= 0 
-      ? "'".repeat(Math.floor((diff + 6) / 12))
-      : ",".repeat(Math.floor((-diff + 5) / 12));
-    return pitchClass + octaveMarks;
+/**
+ * \relative のオクターブ記号。
+ * LilyPond は、前の音から五線上の距離が最も近い位置（最大でも 4 度）に音名を置く。
+ * その位置から目的の音までのオクターブ差を ' または , で書く。半音の差は使わない。
+ *
+ * @param {number} prevIndex - 前の音の通し番号
+ * @param {number} targetIndex - 目的の音の通し番号
+ * @returns {string}
+ */
+function octaveMarks(prevIndex, targetIndex) {
+  const prevLetter = ((prevIndex % 7) + 7) % 7;
+  const targetLetter = ((targetIndex % 7) + 7) % 7;
+  const up = (targetLetter - prevLetter + 7) % 7; // 上向きに数えた階名の差 0〜6
+  // 上へ 3 以下（4 度まで）なら上、それ以外は下へ (7 - up)（下の 4 度まで）
+  const defaultIndex = up <= 3 ? prevIndex + up : prevIndex + up - 7;
+  const octaves = (targetIndex - defaultIndex) / 7;
+  return octaves > 0 ? "'".repeat(octaves) : ','.repeat(-octaves);
+}
+
+/** 長さ（16 分単位、1〜16）以下で、1 つの音符として書ける最大の長さ */
+function largestWritable(units) {
+  return WRITABLE_DURATIONS.find(([u]) => u <= units);
+}
+
+/** notes.json の中身を検査する。生成できない入力は、黙って直さず理由付きで例外にする */
+function validate(notesJson) {
+  const { bpm, notes } = notesJson ?? {};
+  if (!Number.isInteger(bpm) || bpm <= 0) {
+    throw new Error(`bpm は 1 以上の整数で指定してください（受け取った値: ${bpm}）`);
   }
-  
-  // 相対表記: 前の音から最短距離で上下
-  const diff = currentMidi - prevMidi;
-  let octaveMarks = '';
-  if (diff > 6) {
-    octaveMarks = "'".repeat(Math.floor((diff - 1) / 12));
-  } else if (diff < -6) {
-    octaveMarks = ",".repeat(Math.floor((-diff - 1) / 12));
-  }
-  return pitchClass + octaveMarks;
-}
-
-// 16分音符単位の dur_u → LilyPond 音価表記
-function durationString(dur_u) {
-  // 4/4 拍子、16分音符1 = 1拍の1/4
-  // dur_u=1: 16, dur_u=2: 8, dur_u=4: 4, dur_u=8: 2, dur_u=16: 1
-  if (dur_u === 1) return '16';
-  if (dur_u === 2) return '8';
-  if (dur_u === 3) return '8.'; // 付点8分
-  if (dur_u === 4) return '4';
-  if (dur_u === 6) return '4.'; // 付点4分
-  if (dur_u === 8) return '2';
-  if (dur_u === 12) return '2.'; // 付点2分
-  if (dur_u === 16) return '1';
-  // その他は dur_u を直接表記（非標準だが暫定）
-  return '4'; // fallback
-}
-
-export function generateLilypond(notesJson) {
-  const { bpm, notes } = notesJson;
-  
-  if (!notes || notes.length === 0) {
+  if (!Array.isArray(notes) || notes.length === 0) {
     throw new Error('notes が空です');
   }
-  
-  let prevMidi = null;
-  const noteStrings = notes.map(n => {
-    const pitch = relativePitch(prevMidi, n.note);
-    const dur = durationString(n.dur_u);
-    prevMidi = n.note;
-    return `${pitch}${dur}`;
+  let end = 0;
+  notes.forEach((n, i) => {
+    const label = `${i + 1} 番目の音符`;
+    if (!Number.isInteger(n.note)) {
+      throw new Error(`${label}: note は整数の MIDI ノート番号にしてください（受け取った値: ${n.note}）`);
+    }
+    if (!Number.isInteger(n.start_u) || n.start_u < 0) {
+      throw new Error(`${label}: start_u は 0 以上の整数にしてください（受け取った値: ${n.start_u}）`);
+    }
+    if (!Number.isInteger(n.dur_u) || n.dur_u < 1) {
+      throw new Error(`${label}: dur_u は 1 以上の整数にしてください（受け取った値: ${n.dur_u}）`);
+    }
+    if (n.start_u < end) {
+      throw new Error(`${label}: 前の音符と重なっているか、start_u の順序が逆です（start_u=${n.start_u}、前の音符の終わり=${end}）`);
+    }
+    end = n.start_u + n.dur_u;
   });
-  
-  // 小節境界でのタイ分割は今回省略（サンプル旋律は小節境界をまたがない前提）
-  const notesLine = noteStrings.join(' ');
-  
-  const ly = `\\version "2.26.0"
+}
+
+/**
+ * notes.json → .ly 文字列。
+ *
+ * - 位置は start_u（16 分単位）で決める。音符の間は休符（r）で埋める
+ * - 小節をまたぐ音は、小節線で分けてタイ（~）でつなぐ。休符はタイなしで分ける
+ * - 1 つの音符で書けない長さ（5、7、9 など）も、タイでつないで必ず表現する
+ * - 各小節の終わりに小節チェック（|）を置く。位置の計算が狂うと LilyPond が警告する
+ * - 入力が不正なときは例外を投げる（黙って四分音符などにしない）
+ *
+ * @param {{bpm: number, notes: Array<{note: number, start_u: number, dur_u: number}>}} notesJson
+ * @returns {string}
+ */
+export function generateLilypond(notesJson) {
+  validate(notesJson);
+  const { bpm, notes } = notesJson;
+
+  const bars = [];     // 書き終えた小節
+  let tokens = [];     // 書きかけの小節
+  let cursor = 0;      // 次に書く位置（16 分単位）
+
+  /** length（16 分単位）を、小節線とタイを考えながら音符 / 休符として書く */
+  function writeSpan(length, firstText, laterText, tied) {
+    let remaining = length;
+    let text = firstText;
+    while (remaining > 0) {
+      const untilBarLine = BAR_UNITS - (cursor % BAR_UNITS);
+      const [units, duration] = largestWritable(Math.min(remaining, untilBarLine));
+      remaining -= units;
+      cursor += units;
+      tokens.push(`${text}${duration}${tied && remaining > 0 ? '~' : ''}`);
+      text = laterText;
+      if (cursor % BAR_UNITS === 0) {
+        bars.push(`${tokens.join(' ')} |`);
+        tokens = [];
+      }
+    }
+  }
+
+  let prevIndex = RELATIVE_START_INDEX;
+  for (const n of notes) {
+    if (n.start_u > cursor) writeSpan(n.start_u - cursor, 'r', 'r', false);
+    const { name, index } = spell(n.note);
+    // タイの続きは同じ高さなので、相対表記ではオクターブ記号が要らない
+    writeSpan(n.dur_u, name + octaveMarks(prevIndex, index), name, true);
+    prevIndex = index;
+  }
+  if (tokens.length > 0) bars.push(tokens.join(' ')); // 最後の小節が途中で終わる場合は小節チェックなし
+
+  return `\\version "2.26.0"
 \\header {
   title = "Hum2Score"
 }
@@ -84,14 +146,12 @@ export function generateLilypond(notesJson) {
   \\new Staff \\relative c' {
     \\tempo 4 = ${bpm}
     \\time 4/4
-    ${notesLine}
+    ${bars.join('\n    ')}
   }
   \\layout { }
   \\midi { }
 }
 `;
-  
-  return ly;
 }
 
 // WASM コンパイラのシングルトン
@@ -131,4 +191,3 @@ export async function renderSVG(lilypondSource, onProgress) {
   
   return { svg: svgText, midi: midiBytes };
 }
-

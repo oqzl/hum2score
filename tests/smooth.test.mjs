@@ -2,7 +2,7 @@
  * notes.js smoothPitch（T6）の固定ケーステスト
  * 実行: node tests/smooth.test.mjs
  */
-import { smoothPitch, notesFromFrames } from '../notes.js';
+import { smoothPitch } from '../notes.js';
 import { detectPitch } from '../pitch.js';
 
 let failed = 0;
@@ -101,11 +101,11 @@ const same = (a, b) => show(a) === show(b);
 {
   const frames = framesOf([60, 60, 72, 60, 60]);
   const copy = JSON.parse(JSON.stringify(frames));
-  const out = smoothPitch(frames);
+  const out = smoothPitch(frames, 440);
   check('入力を変更しない', same(frames, copy));
   check('出力は入力と同じ長さ', out.length === frames.length, `${out.length}/${frames.length}`);
   check('time が保たれる', out.every((f, i) => f.time === frames[i].time));
-  check('空配列は空配列', same(smoothPitch([]), []));
+  check('空配列は空配列', same(smoothPitch([], 440), []));
 }
 
 // ── 基準ピッチ ──────────────────────────────────
@@ -115,6 +115,22 @@ const same = (a, b) => show(a) === show(b);
   const out = run(input, 442);
   check('基準 442 でも外れ値が消えて A4(69) に揃う', same(out, Array(7).fill(69)),
     `出力 ${show(out)}`);
+}
+
+// ── 基準ピッチが MIDI ノート番号への換算に使われる ──────
+{
+  // 415Hz のフレーム列。基準 415 なら A4(69)、基準 440 なら G#4(68)、基準 442 でも G#4
+  const frames415 = Array.from({ length: 9 }, (_, i) => ({ time: i * 0.01, freq: 415 }));
+  const at = (a4) => [...new Set(smoothPitch(frames415, a4).map(f => f.midi))];
+  check('415Hz: 基準 415 → MIDI 69(A4)', same(at(415), [69]), `結果 ${show(at(415))}`);
+  check('415Hz: 基準 440 → MIDI 68(G#4)', same(at(440), [68]), `結果 ${show(at(440))}`);
+  check('415Hz: 基準 450 → MIDI 68(G#4)', same(at(450), [68]), `結果 ${show(at(450))}`);
+
+  // 基準を省略・不正にすると、440 を黙って仮定せずに例外にする
+  const throws = (fn) => { try { fn(); return false; } catch { return true; } };
+  check('基準を省略すると例外', throws(() => smoothPitch(frames415)));
+  check('基準が 0 以下なら例外', throws(() => smoothPitch(frames415, 0)));
+  check('全フレームが無声でも、基準を省略すれば例外', throws(() => smoothPitch([{ time: 0, freq: null }])));
 }
 
 // ── 合成信号 → ピッチ検出 → 平滑化(往復) ──────────
@@ -130,18 +146,11 @@ const same = (a, b) => show(a) === show(b);
   }
   const frames = detectPitch(buf);
   const before = frames.filter(f => f.freq !== null).map(f => Math.round(69 + 12 * Math.log2(f.freq / 440)));
-  const after = smoothPitch(frames).filter(f => f.midi !== null).map(f => f.midi);
+  const after = smoothPitch(frames, 440).filter(f => f.midi !== null).map(f => f.midi);
   const offBefore = before.filter(m => m !== 69).length;
   const offAfter = after.filter(m => m !== 69).length;
   check('合成信号: 平滑化前は A4 以外のフレームがある(前提)', offBefore > 0, `${offBefore} フレーム`);
   check('合成信号: 平滑化後は全フレームが A4(69)', offAfter === 0, `A4 以外 ${offBefore} → ${offAfter} フレーム / 全 ${after.length}`);
-}
-
-// ── 未実装の関数は黙らない ──────────────────────
-{
-  let msg = '';
-  try { notesFromFrames([]); } catch (e) { msg = e.message; }
-  check('notesFromFrames は未実装として例外を出す', msg.includes('未実装'), msg);
 }
 
 console.log(failed === 0 ? '\n全テスト合格' : `\n${failed} 件失敗`);
