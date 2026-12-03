@@ -54,6 +54,7 @@ const btnPlayScore = document.getElementById('btn-play-score');
 const btnDlLy = document.getElementById('btn-dl-ly');
 const btnDlMidi = document.getElementById('btn-dl-midi');
 const btnSample = document.getElementById('btn-sample');
+const playerContainer = document.getElementById('player-container');
 
 // 録音開始
 btnRecord.addEventListener('click', async () => {
@@ -101,8 +102,12 @@ bpmInput.addEventListener('change', () => {
 
 // 楽譜再生
 btnPlayScore.addEventListener('click', async () => {
-  // TODO: T11 で再生機能を接続
-  console.log('楽譜再生（未実装）');
+  if (!currentMidiBytes) return;
+  try {
+    player.playMidi(currentMidiBytes);
+  } catch (err) {
+    console.error('再生エラー:', err);
+  }
 });
 
 // .ly ダウンロード
