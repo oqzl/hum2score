@@ -118,9 +118,43 @@ btnDlMidi.addEventListener('click', () => {
 });
 
 // サンプル旋律で試す
-// TODO: T2→T9→T12→T13 で段階的に実装
 btnSample.addEventListener('click', async () => {
-  console.log('サンプル旋律ボタン（T13 で実装予定）');
+  try {
+    btnSample.disabled = true;
+    convertStatus.textContent = 'サンプル旋律を処理中...';
+    
+    // notes.json をセット
+    currentNotesJson = SAMPLE_NOTES;
+    
+    // .ly 生成
+    currentLilypondSource = lilypond.generateLilypond(currentNotesJson);
+    console.log('Generated .ly:', currentLilypondSource);
+    
+    // WASM 描画
+    const result = await lilypond.renderSVG(currentLilypondSource, (progress) => {
+      convertStatus.textContent = progress.message || '描画中...';
+    });
+    
+    currentSvg = result.svg;
+    currentMidiBytes = result.midi;
+    
+    // 楽譜を表示
+    scoreArea.innerHTML = currentSvg;
+    
+    // 状態更新
+    convertStatus.textContent = '完了';
+    btnPlayScore.disabled = false;
+    btnDlLy.disabled = false;
+    btnDlMidi.disabled = false;
+    
+    console.log('楽譜表示完了');
+  } catch (err) {
+    console.error('サンプル処理エラー:', err);
+    convertStatus.textContent = 'エラー: ' + err.message;
+    scoreArea.innerHTML = '<p class="placeholder" style="color: #c62828;">楽譜の生成に失敗しました</p>';
+  } finally {
+    btnSample.disabled = false;
+  }
 });
 
 console.log('Hum2Score Lite 起動完了（T2: サンプルデータ組み込み済み）');
