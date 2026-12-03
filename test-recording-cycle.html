@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>録音サイクルテスト</title>
+  <style>
+    body { font-family: monospace; padding: 20px; }
+    .log { background: #f0f0f0; padding: 10px; margin: 10px 0; border-radius: 4px; }
+    .pass { color: green; font-weight: bold; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>録音サイクルテスト（録音→停止→録音→停止）</h1>
+  <p>この自動テストは録音ボタンの状態遷移を2周確認します。</p>
+  <div id="log"></div>
+  <div id="result"></div>
+
+  <script type="module">
+    const log = document.getElementById('log');
+    const result = document.getElementById('result');
+    
+    function addLog(msg, isError = false) {
+      const p = document.createElement('p');
+      p.className = 'log';
+      if (isError) p.style.color = 'red';
+      p.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      log.appendChild(p);
+      console.log(msg);
+    }
+
+    async function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    async function runTest() {
+      addLog('テスト開始');
+      
+      const btnRecord = document.getElementById('btn-record');
+      const btnStop = document.getElementById('btn-stop');
+      
+      if (!btnRecord || !btnStop) {
+        addLog('エラー: ボタン要素が見つかりません', true);
+        return;
+      }
+
+      const checks = [];
+
+      // ① 初期状態
+      addLog('① 初期状態確認');
+      checks.push(['初期: btnRecord が visible', !btnRecord.hidden]);
+      checks.push(['初期: btnRecord が enabled', !btnRecord.disabled]);
+      checks.push(['初期: btnStop が hidden', btnStop.hidden]);
+      
+      // ② 1回目の録音
+      addLog('② 1回目の録音開始をクリック');
+      btnRecord.click();
+      await sleep(100);
+      checks.push(['録音開始後: btnRecord が hidden', btnRecord.hidden]);
+      checks.push(['録音開始後: btnStop が visible', !btnStop.hidden]);
+      checks.push(['録音開始後: btnStop が enabled（押せる）', !btnStop.disabled]);
+      
+      // ③ 1回目の停止
+      addLog('③ 1回目の停止をクリック');
+      btnStop.click();
+      await sleep(100); // 停止処理を待つ
+      checks.push(['停止後: btnRecord が visible に戻る', !btnRecord.hidden]);
+      checks.push(['停止後: btnRecord が enabled に戻る', !btnRecord.disabled]);
+      checks.push(['停止後: btnStop が hidden に戻る', btnStop.hidden]);
+      checks.push(['停止後: btnStop.disabled が false（次回用）', !btnStop.disabled]);
+      
+      // ④ 2回目の録音（バグ確認箇所）
+      addLog('④ 2回目の録音開始をクリック');
+      btnRecord.click();
+      await sleep(100);
+      checks.push(['2回目録音: btnRecord が hidden', btnRecord.hidden]);
+      checks.push(['2回目録音: btnStop が visible', !btnStop.hidden]);
+      checks.push(['🔍 2回目録音: btnStop が enabled（押せる）★バグ確認', !btnStop.disabled]);
+      
+      // ⑤ 2回目の停止
+      addLog('⑤ 2回目の停止をクリック');
+      btnStop.click();
+      await sleep(100);
+      checks.push(['2回目停止: btnRecord が visible', !btnRecord.hidden]);
+      checks.push(['2回目停止: btnStop が hidden', btnStop.hidden]);
+      
+      // 結果表示
+      addLog('テスト完了');
+      let allPass = true;
+      for (const [name, pass] of checks) {
+        const p = document.createElement('p');
+        p.className = pass ? 'pass' : 'fail';
+        p.textContent = `${pass ? '✅' : '❌'} ${name}`;
+        result.appendChild(p);
+        if (!pass) allPass = false;
+      }
+      
+      const summary = document.createElement('h2');
+      summary.className = allPass ? 'pass' : 'fail';
+      summary.textContent = allPass ? '✅ 全テスト合格' : '❌ 一部テスト不合格';
+      result.prepend(summary);
+    }
+
+    // ページ読み込み後に自動実行
+    window.addEventListener('load', async () => {
+      // main.js の準備を待つ
+      await sleep(500);
+      await runTest();
+    });
+  </script>
+
+  <!-- 本体のHTML/JSを読み込む -->
+  <iframe src="/" style="width:0;height:0;border:0;position:absolute;"></iframe>
+  <script type="module" src="main.js"></script>
+  <link rel="stylesheet" href="style.css">
+</body>
+</html>

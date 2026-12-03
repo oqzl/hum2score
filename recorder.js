@@ -16,8 +16,18 @@ let autoStopTimeoutId = null;
  * @param {function} onTick - 毎秒呼ばれる ({ elapsed: number }) コールバック
  * @param {function} onAutoStop - 15秒で自動停止したときのコールバック
  * @returns {Promise<void>}
+ * @throws {Error} セキュアコンテキストでない、または getUserMedia 利用不可
  */
 export async function start(onTick, onAutoStop) {
+  // セキュアコンテキストチェック
+  if (!window.isSecureContext) {
+    throw new Error('INSECURE_CONTEXT');
+  }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('INSECURE_CONTEXT');
+  }
+
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
 
   audioChunks = [];

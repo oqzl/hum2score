@@ -56,6 +56,19 @@ const btnDlMidi = document.getElementById('btn-dl-midi');
 const btnSample = document.getElementById('btn-sample');
 const playerContainer = document.getElementById('player-container');
 
+// エラー表示ヘルパー
+function showMicError(message, showSampleGuide = false) {
+  micError.innerHTML = message;
+  if (showSampleGuide) {
+    const guide = document.createElement('p');
+    guide.style.marginTop = '8px';
+    guide.style.fontSize = '14px';
+    guide.textContent = '→ 画面下部の「サンプル旋律（かえるのうた）で試す」ボタンで機能を確認できます。';
+    micError.appendChild(guide);
+  }
+  micError.hidden = false;
+}
+
 // 録音開始
 btnRecord.addEventListener('click', async () => {
   try {
@@ -81,12 +94,38 @@ btnRecord.addEventListener('click', async () => {
     );
   } catch (err) {
     console.error('録音エラー:', err);
-    micError.textContent = `マイクへのアクセスに失敗しました: ${err.message}`;
-    micError.hidden = false;
     btnRecord.disabled = false;
     btnRecord.hidden = false;
     btnStop.hidden = true;
     recordStatus.hidden = true;
+
+    if (err.message === 'INSECURE_CONTEXT') {
+      showMicError(
+        'マイクは https または localhost で開いたときだけ使えます。',
+        true
+      );
+    } else if (
+      err.name === 'NotAllowedError' ||
+      err.name === 'PermissionDeniedError'
+    ) {
+      showMicError(
+        'マイクの使用が許可されませんでした。ブラウザの設定で許可するか、サンプル旋律をお試しください。',
+        true
+      );
+    } else if (
+      err.name === 'NotFoundError' ||
+      err.name === 'DevicesNotFoundError'
+    ) {
+      showMicError(
+        'マイクが見つかりませんでした。接続を確認するか、サンプル旋律をお試しください。',
+        true
+      );
+    } else {
+      showMicError(
+        `マイクへのアクセスに失敗しました: ${err.message}`,
+        true
+      );
+    }
   }
 });
 
@@ -101,6 +140,8 @@ btnStop.addEventListener('click', async () => {
   } catch (err) {
     console.error('停止エラー:', err);
     recordStatus.textContent = 'エラー: ' + err.message;
+    // エラー時も停止ボタンを有効に戻す（再試行可能にする）
+    btnStop.disabled = false;
   }
 });
 
@@ -108,6 +149,7 @@ btnStop.addEventListener('click', async () => {
 function onRecordingComplete() {
   btnRecord.disabled = false;
   btnRecord.hidden = false;
+  btnStop.disabled = false;  // 次回録音のために戻す
   btnStop.hidden = true;
   recordStatus.textContent = `録音完了（${recordedAudio.duration.toFixed(1)}秒）`;
   playbackRow.hidden = false;
