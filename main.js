@@ -60,32 +60,79 @@ const playerContainer = document.getElementById('player-container');
 btnRecord.addEventListener('click', async () => {
   try {
     btnRecord.disabled = true;
+    btnRecord.hidden = true;
+    btnStop.hidden = false;
+    recordStatus.hidden = false;
+    recordStatus.textContent = '録音中... 0秒';
     micError.hidden = true;
-    // TODO: T3 で録音機能を接続
-    console.log('録音開始（未実装）');
-    
-    // ※ T3 実装時に録音完了後、次の手順を有効化する:
-    // btnConvert.disabled = false;
-    // convertStatus.textContent = '';
+    playbackRow.hidden = true;
+
+    await recorder.start(
+      ({ elapsed }) => {
+        recordStatus.textContent = `録音中... ${elapsed}秒`;
+      },
+      async () => {
+        // 15秒自動停止
+        recordStatus.textContent = '最大録音時間に達しました。停止しています...';
+        const audioBuffer = await recorder.stop();
+        recordedAudio = audioBuffer;
+        onRecordingComplete();
+      }
+    );
   } catch (err) {
     console.error('録音エラー:', err);
-    micError.textContent = 'マイクへのアクセスに失敗しました。ブラウザの設定を確認してください。';
+    micError.textContent = `マイクへのアクセスに失敗しました: ${err.message}`;
     micError.hidden = false;
-  } finally {
     btnRecord.disabled = false;
+    btnRecord.hidden = false;
+    btnStop.hidden = true;
+    recordStatus.hidden = true;
   }
 });
 
 // 録音停止
-btnStop.addEventListener('click', () => {
-  // TODO: T3 で録音停止機能を接続
-  console.log('録音停止（未実装）');
+btnStop.addEventListener('click', async () => {
+  try {
+    btnStop.disabled = true;
+    recordStatus.textContent = '停止中...';
+    const audioBuffer = await recorder.stop();
+    recordedAudio = audioBuffer;
+    onRecordingComplete();
+  } catch (err) {
+    console.error('停止エラー:', err);
+    recordStatus.textContent = 'エラー: ' + err.message;
+  }
 });
 
+// 録音完了時の処理
+function onRecordingComplete() {
+  btnRecord.disabled = false;
+  btnRecord.hidden = false;
+  btnStop.hidden = true;
+  recordStatus.textContent = `録音完了（${recordedAudio.duration.toFixed(1)}秒）`;
+  playbackRow.hidden = false;
+  btnConvert.disabled = false;
+  convertStatus.textContent = '';
+  console.log('録音完了:', recordedAudio.duration, '秒', recordedAudio.sampleRate, 'Hz');
+  
+  // デバッグ用にグローバル公開
+  window.recordedAudio = recordedAudio;
+  window.recorder = recorder;
+}
+
 // 録音再生
-btnPlayRecording.addEventListener('click', () => {
-  // TODO: T3 で録音再生機能を接続
-  console.log('録音再生（未実装）');
+btnPlayRecording.addEventListener('click', async () => {
+  if (!recordedAudio) return;
+  try {
+    btnPlayRecording.disabled = true;
+    btnPlayRecording.textContent = '再生中...';
+    await recorder.playBack(recordedAudio);
+    btnPlayRecording.textContent = '録音を再生';
+  } catch (err) {
+    console.error('再生エラー:', err);
+  } finally {
+    btnPlayRecording.disabled = false;
+  }
 });
 
 // 楽譜変換
