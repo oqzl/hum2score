@@ -47,18 +47,25 @@ Kiro がタスク定義を読んで実装を進める。
 
 ```
 hum2score/
-├── index.html        # エントリーポイント
+├── index.html        # エントリーポイント（公開時もルートに置く）
 ├── style.css         # スタイル
 ├── main.js           # UI 配線と状態管理
+├── pipeline.js       # 変換の一本道（音符化 → 量子化 → .ly / MIDI）。純粋関数
 ├── recorder.js       # 録音・リサンプル
 ├── pitch.js          # f0 検出（自己相関）
 ├── notes.js          # 平滑化・音符化
 ├── quantize.js       # 量子化
 ├── lilypond.js       # .ly 生成・WASM 描画
 ├── midi.js           # MIDI 生成
-├── player.js         # WebAudio 再生
+├── player.js         # MIDI 再生（html-midi-player）
 ├── vendor/
 │   └── lilypond-wasm/ # @sightread/lilypond-wasm（ローカルコピー）
+├── tests/            # 単体テストと LilyPond での照合（node tests/<名前>.test.mjs）
+├── reference/        # 試作 hum2score.py（量子化・.ly 生成の参照実装）
+├── docs/
+│   └── archive/      # 初期の手動テスト手順など（現状とは異なる）
+├── tools/
+│   └── wasm-harness/ # LilyPond WASM の検証用ハーネス（手元用）
 └── .kiro/
     ├── specs/hum-to-score-lite/   # 要件・設計・タスク定義
     └── steering/                  # 技術規約

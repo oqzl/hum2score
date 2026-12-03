@@ -16,5 +16,10 @@ work/
 # 生成物の作業コピー（必要な成果物は docs や assets 等の置き場を決めて明示的に追加する）
 *.svg.bak
 
+# 手元の検証ツール用：tools/wasm-harness/pkg は vendor/lilypond-wasm へのシンボリックリンク。
+# 公開物に入れない（公開時にリンクが実体として複製され、約 30MB 増えるのを避ける）。
+# 作り直すとき: ln -s ../../vendor/lilypond-wasm tools/wasm-harness/pkg
+tools/wasm-harness/pkg
+
 # 注意：/.kiro は提出要件のため絶対に ignore しない
 # 注意：vendor/lilypond-wasm/（LilyPond WASM の src と dist）は公開に必要なので ignore しない
