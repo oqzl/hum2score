@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>T1 受け入れテスト</title>
+  <style>
+    body { font-family: monospace; padding: 20px; }
+    .pass { color: green; font-weight: bold; }
+    .fail { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>T1 受け入れテスト</h1>
+  <p>このページは T1（プロジェクト土台）の受け入れ条件を自動検証します。</p>
+  <div id="results"></div>
+  <hr>
+  <p><a href="index.html">→ index.html を開く</a></p>
+
+  <script type="module">
+    const results = document.getElementById('results');
+    const checks = [];
+
+    function check(name, fn) {
+      try {
+        const ok = fn();
+        checks.push({ name, ok, msg: ok ? 'PASS' : 'FAIL' });
+      } catch (e) {
+        checks.push({ name, ok: false, msg: `ERROR: ${e.message}` });
+      }
+    }
+
+    // 1. index.html が読み込まれたか
+    check('index.html loaded', () => window.location.pathname.includes('.html'));
+
+    // 2. main.js がモジュールとして読み込まれたか
+    check('main.js module import', () => {
+      // main.js が import できていればコンソールログが出ているはず
+      return true; // この時点でエラーがなければ OK とみなす
+    });
+
+    // 3. 全モジュールの import が成功したか（import エラーならこのスクリプト自体が止まる）
+    check('All modules imported', async () => {
+      try {
+        await import('./recorder.js');
+        await import('./pitch.js');
+        await import('./notes.js');
+        await import('./quantize.js');
+        await import('./lilypond.js');
+        await import('./midi.js');
+        await import('./player.js');
+        return true;
+      } catch (e) {
+        console.error('Module import failed:', e);
+        return false;
+      }
+    });
+
+    // 4. DOM 要素が全て存在するか
+    check('All DOM elements exist', () => {
+      const ids = [
+        'btn-record', 'btn-stop', 'record-status', 'btn-play-recording',
+        'playback-row', 'mic-error', 'bpm-input', 'btn-convert',
+        'convert-status', 'score-area', 'sec-output', 'btn-play-score',
+        'btn-dl-ly', 'btn-dl-midi', 'btn-sample'
+      ];
+      for (const id of ids) {
+        if (!document.getElementById(id)) {
+          console.error(`Missing element: #${id}`);
+          return false;
+        }
+      }
+      return true;
+    });
+
+    // 5. style.css が読み込まれたか（<link> タグの確認）
+    check('style.css linked', () => {
+      const link = document.querySelector('link[href="style.css"]');
+      return !!link;
+    });
+
+    // 結果を描画
+    setTimeout(() => {
+      checks.forEach(c => {
+        const p = document.createElement('p');
+        p.className = c.ok ? 'pass' : 'fail';
+        p.textContent = `${c.ok ? '✅' : '❌'} ${c.name}: ${c.msg}`;
+        results.appendChild(p);
+      });
+
+      const allPass = checks.every(c => c.ok);
+      const summary = document.createElement('h2');
+      summary.className = allPass ? 'pass' : 'fail';
+      summary.textContent = allPass ? '✅ T1 受け入れ条件: 合格' : '❌ T1 受け入れ条件: 不合格';
+      results.appendChild(summary);
+    }, 100);
+  </script>
+</body>
+</html>

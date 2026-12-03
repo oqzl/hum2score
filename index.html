@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hum2Score Lite</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header>
+      <h1>Hum2Score Lite</h1>
+      <p class="subtitle">鼻歌を録音して楽譜に変換します</p>
+    </header>
+
+    <section id="sec-record">
+      <h2 class="section-heading">1. 録音する</h2>
+      <button id="btn-record">録音を開始</button>
+      <span id="record-status" class="status-text" hidden></span>
+      <button id="btn-stop" hidden>停止</button>
+      <div id="playback-row" hidden>
+        <button id="btn-play-recording">録音を再生</button>
+      </div>
+      <div id="mic-error" class="error-box" hidden></div>
+    </section>
+
+    <section id="sec-params">
+      <h2 class="section-heading">2. 楽譜にする</h2>
+      <label for="bpm-input">BPM</label>
+      <input id="bpm-input" type="number" value="120" min="40" max="240">
+      <button id="btn-convert" disabled>楽譜にする</button>
+      <span id="convert-status" class="status-text">まだ録音がありません</span>
+    </section>
+
+    <section id="sec-score">
+      <h2 class="section-heading">3. 楽譜</h2>
+      <div id="score-area">
+        <p class="placeholder">ここに楽譜が表示されます</p>
+      </div>
+    </section>
+
+    <section id="sec-output">
+      <h2 class="section-heading">4. 再生とダウンロード</h2>
+      <button id="btn-play-score" disabled>再生</button>
+      <button id="btn-dl-ly" disabled>.ly をダウンロード</button>
+      <button id="btn-dl-midi" disabled>MIDI をダウンロード</button>
+    </section>
+
+    <section id="sec-sample">
+      <button id="btn-sample">サンプル旋律（かえるのうた）で試す</button>
+    </section>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

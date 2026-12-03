@@ -1,0 +1,148 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  color: #333;
+  background: #f9f9f9;
+}
+
+#app {
+  max-width: 800px;
+  margin: 0 auto;
+  background: #fff;
+  padding: 24px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+header {
+  text-align: center;
+  margin-bottom: 32px;
+}
+
+h1 {
+  margin: 0 0 8px 0;
+  font-size: 28px;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 14px;
+  color: #666;
+}
+
+section {
+  margin-bottom: 24px;
+  padding: 16px;
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+  background: #fafafa;
+}
+
+.section-heading {
+  margin: 0 0 12px 0;
+  font-size: 18px;
+  color: #333;
+  font-weight: 600;
+}
+
+button {
+  padding: 10px 20px;
+  font-size: 16px;
+  border: none;
+  border-radius: 4px;
+  background: #4CAF50;
+  color: white;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+button:hover {
+  background: #45a049;
+}
+
+button:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+
+button[hidden] {
+  display: none;
+}
+
+input[type="number"] {
+  padding: 8px;
+  font-size: 16px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  margin: 0 8px;
+  width: 80px;
+}
+
+.status-text {
+  margin-left: 8px;
+  font-size: 14px;
+  color: #666;
+}
+
+.error-box {
+  margin-top: 12px;
+  padding: 12px;
+  background: #ffebee;
+  border: 1px solid #ef5350;
+  border-radius: 4px;
+  color: #c62828;
+  font-size: 14px;
+}
+
+#score-area {
+  min-height: 200px;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 16px;
+}
+
+#score-area .placeholder {
+  margin: 0;
+  color: #999;
+  text-align: center;
+  padding: 80px 0;
+  font-size: 14px;
+}
+
+#score-area svg {
+  max-width: 100%;
+  height: auto;
+}
+
+#sec-output button {
+  margin-right: 8px;
+}
+
+#sec-sample {
+  background: #e8f5e9;
+  border-color: #4CAF50;
+}
+
+#sec-sample button {
+  background: #2196F3;
+}
+
+#sec-sample button:hover {
+  background: #1976D2;
+}
+
+#playback-row {
+  margin-top: 12px;
+}
+
+[hidden] {
+  display: none !important;
+}
