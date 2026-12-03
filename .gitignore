@@ -13,5 +13,8 @@ package-lock.json
 tmp/
 work/
 
-# 生成物の作業コピー
+# 生成物の作業コピー（必要な成果物は docs や assets 等の置き場を決めて明示的に追加する）
 *.svg.bak
+
+# 注意：/.kiro は提出要件のため絶対に ignore しない
+# 注意：vendor/lilypond-wasm/（LilyPond WASM の src と dist）は公開に必要なので ignore しない

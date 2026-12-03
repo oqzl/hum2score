@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WASM harness</title>
+<style>body{font-family:monospace;font-size:13px;margin:12px}pre{white-space:pre-wrap;word-break:break-all}#score{border:1px solid #999;margin-top:8px}svg{max-width:100%;height:auto}</style>
+</head>
+<body>
+<h1>LilyPond WASM harness</h1>
+<pre id="log">starting…</pre>
+<div id="score"></div>
+<p>
+  <button id="dl-midi" disabled>MIDIをダウンロード</button>
+  <button id="dl-svg" disabled>SVGをダウンロード</button>
+</p>
+<midi-player id="player" sound-font="https://storage.googleapis.com/magentadata/js/soundfonts/sgm_plus" visualizer="#viz"></midi-player>
+<midi-visualizer type="piano-roll" id="viz"></midi-visualizer>
+<script src="https://cdn.jsdelivr.net/combine/npm/tone@14.7.58,npm/@magenta/music@1.23.1/es6/core.js,npm/focus-visible@5,npm/html-midi-player@1.4.0"></script>
+<script type="module">
+const logEl = document.getElementById('log');
+const lines = [];
+function log(s){ lines.push(s); logEl.textContent = lines.join('\n'); console.log(s); }
+log('UA: ' + navigator.userAgent);
+log('crossOriginIsolated: ' + window.crossOriginIsolated);
+log('typeof SharedArrayBuffer: ' + typeof SharedArrayBuffer);
+
+const SRC = `\\version "2.26.0"
+\\header { title = "frog" }
+\\score {
+  \\new Staff \\relative c' {
+    \\tempo 4 = 100
+    \\time 4/4
+    c4 d4 e4 f4 e4 d4 c2
+  }
+  \\layout { }
+  \\midi { }
+}`;
+
+try {
+  const t0 = performance.now();
+  const { createReusableCompiler } = await import('./pkg/src/index.mjs');
+  log('module import: ' + Math.round(performance.now() - t0) + 'ms');
+  const compiler = createReusableCompiler();
+  const tp = performance.now();
+  await compiler.preload({ onProgress: ({loadedBytes, totalBytes}) => {
+    if (totalBytes) log('preload progress: ' + loadedBytes + ' / ' + totalBytes);
+  }});
+  log('preload: ' + Math.round(performance.now() - tp) + 'ms');
+  for (let i = 1; i <= 3; i++) {
+    const tc = performance.now();
+    const r = await compiler.compile(SRC, { format: 'svg' });
+    const ms = Math.round(performance.now() - tc);
+    const names = Object.keys(r.files);
+    log('compile #' + i + ' (svg): ' + ms + 'ms files: ' + names.map(n => n + '=' + r.files[n].length + 'B').join(', '));
+    if (i === 1) {
+      const svgName = names.find(n => n.endsWith('.svg'));
+      const midiName = names.find(n => n.endsWith('.midi') || n.endsWith('.mid'));
+      const svgText = new TextDecoder().decode(r.files[svgName]);
+      document.getElementById('score').innerHTML = svgText;
+      log('svg injected: ' + (svgText.includes('<svg') ? 'yes' : 'NO') + ' (' + svgName + ')');
+      const midiBlob = new Blob([r.files[midiName]], { type: 'audio/midi' });
+      const midiUrl = URL.createObjectURL(midiBlob);
+      document.getElementById('player').src = midiUrl;
+      const dlM = document.getElementById('dl-midi');
+      dlM.disabled = false;
+      dlM.onclick = () => { const a = document.createElement('a'); a.href = midiUrl; a.download = 'score.mid'; a.click(); };
+      const svgBlob = new Blob([r.files[svgName]], { type: 'image/svg+xml' });
+      const svgUrl = URL.createObjectURL(svgBlob);
+      const dlS = document.getElementById('dl-svg');
+      dlS.disabled = false;
+      dlS.onclick = () => { const a = document.createElement('a'); a.href = svgUrl; a.download = 'score.svg'; a.click(); };
+      log('midi player ready: ' + midiName);
+    }
+    if (performance.memory) log('  performance.memory.usedJSHeapSize: ' + Math.round(performance.memory.usedJSHeapSize / 1048576) + 'MB');
+  }
+  compiler.dispose();
+  log('RESULT: OK');
+  document.title = 'DONE-OK';
+} catch (e) {
+  log('RESULT: FAILED: ' + (e && e.message ? e.message : e));
+  if (e && e.logs) log('lilypond logs tail: ' + String(e.logs).slice(-500));
+  document.title = 'DONE-FAILED';
+}
+</script>
+</body>
+</html>
