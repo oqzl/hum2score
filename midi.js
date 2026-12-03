@@ -2,6 +2,7 @@
  * midi.js
  * 責務：MIDI ファイル生成
  * 入力 → 出力：notes.json → Uint8Array（標準 MIDI ファイル）
+ * 休符（note: -1）は読み飛ばす。
  *
  * フォーマット: MIDI Format 0（単一トラック）
  * 仕様: http://midi.teragonaudio.com/tech/midifile.htm
@@ -37,11 +38,24 @@ function uint16BE(value) {
   ];
 }
 
+/** notes.json で休符を表す note の値（tech.md「データ形式」）。MIDI には何も書かず、時間だけ進める */
+const REST = -1;
+
 export function generateMIDI(notesJson) {
   const { bpm, notes } = notesJson;
   
   if (!notes || notes.length === 0) {
     throw new Error('notes が空です');
+  }
+  // note は 0〜127 の MIDI ノート番号か、休符の -1。それ以外は壊れた MIDI を作ってしまうので例外にする
+  notes.forEach((n, i) => {
+    const valid = Number.isInteger(n.note) && (n.note === REST || (n.note >= 0 && n.note <= 127));
+    if (!valid) {
+      throw new Error(`${i + 1} 番目の音符: note は 0〜127 の MIDI ノート番号、休符は ${REST} にしてください（受け取った値: ${n.note}）`);
+    }
+  });
+  if (notes.every(n => n.note === REST)) {
+    throw new Error('notes に音符がありません（休符だけです）');
   }
   
   // MIDI ヘッダー
@@ -74,6 +88,9 @@ export function generateMIDI(notesJson) {
   let prevStartTicks = 0;
   
   notes.forEach((n, i) => {
+    // 休符は読み飛ばす。次の音の Note On の差分時間が start_u から決まるので、休符の長さは自然に空く
+    if (n.note === REST) return;
+
     // start_u: 16分音符単位 → ticks
     // 16分音符 = 四分音符 / 4 = ticksPerQuarter / 4
     const startTicks = Math.round(n.start_u * ticksPerQuarter / 4);

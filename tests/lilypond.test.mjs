@@ -50,6 +50,42 @@ function check(name, ok, detail = '') {
   if (got !== expected) console.log('--- 実際の出力 ---\n' + got + '--- 期待 ---\n' + expected);
 }
 
+// ── 休符を note: -1 で表した入力: .ly 全体をそのまま書いたスナップショット ──
+{
+  const input = {
+    bpm: 120,
+    notes: [
+      { note: 60, start_u: 0, dur_u: 4 },
+      { note: -1, start_u: 4, dur_u: 4 },
+      { note: 62, start_u: 8, dur_u: 4 },
+    ],
+  };
+  // 音符 3 つで 12 単位。最後の小節の残り 4 単位は休符(r4)で埋まる
+  const expected = [
+    '\\version "2.26.0"',
+    '\\header {',
+    '  title = "Hum2Score"',
+    '}',
+    '\\score {',
+    "  \\new Staff \\relative c' {",
+    '    \\tempo 4 = 120',
+    '    \\time 4/4',
+    '    c4 r4 d4 r4 |',
+    '  }',
+    '  \\layout { }',
+    '  \\midi { }',
+    '}',
+    '',
+  ].join('\n');
+  const got = generateLilypond(input);
+  check('休符(note: -1): [60,0,4] [-1,4,4] [62,8,4] → c4 r4 d4 r4 | (.ly 全体が一致)', got === expected);
+  if (got !== expected) console.log('--- 実際の出力 ---\n' + got + '--- 期待 ---\n' + expected);
+
+  // 項目の間の隙間で書いた同じ旋律と、まったく同じ .ly になる
+  const gap = { bpm: 120, notes: [{ note: 60, start_u: 0, dur_u: 4 }, { note: 62, start_u: 8, dur_u: 4 }] };
+  check('休符(-1)の項目と、隙間で表した同じ旋律は、同じ .ly になる', generateLilypond(gap) === got);
+}
+
 // ── ケースごとの照合 ──
 for (const c of CASES) {
   const expected = lyOf(c.lines, c.bpm ?? 120);

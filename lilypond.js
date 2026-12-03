@@ -31,6 +31,9 @@ const WRITABLE_DURATIONS = [
 /** \relative c' の基準音 c'（C4 = MIDI 60）の五線上の通し番号。通し番号 = オクターブ × 7 + 階名 */
 const RELATIVE_START_INDEX = 4 * 7 + 0;
 
+/** notes.json で休符を表す note の値（tech.md「データ形式」）。他の負の値は使えない */
+const REST = -1;
+
 /** MIDI ノート番号 → { name: シャープ表記の音名, index: 五線上の通し番号 } */
 function spell(midi) {
   const name = SHARP_NAMES[((midi % 12) + 12) % 12];
@@ -77,6 +80,9 @@ function validate(notesJson) {
     if (!Number.isInteger(n.note)) {
       throw new Error(`${label}: note は整数の MIDI ノート番号にしてください（受け取った値: ${n.note}）`);
     }
+    if (n.note < 0 && n.note !== REST) {
+      throw new Error(`${label}: note に負の値は使えません。休符は ${REST}、音符は 0 以上の MIDI ノート番号です（受け取った値: ${n.note}）`);
+    }
     if (!Number.isInteger(n.start_u) || n.start_u < 0) {
       throw new Error(`${label}: start_u は 0 以上の整数にしてください（受け取った値: ${n.start_u}）`);
     }
@@ -88,14 +94,20 @@ function validate(notesJson) {
     }
     end = n.start_u + n.dur_u;
   });
+  if (notes.every(n => n.note === REST)) {
+    throw new Error('notes に音符がありません（休符だけです）');
+  }
 }
 
 /**
  * notes.json → .ly 文字列。
  *
- * - 位置は start_u（16 分単位）で決める。音符の間は休符（r）で埋める
+ * - 位置は start_u（16 分単位）で決める。休符は note: -1 の項目で表す（tech.md「データ形式」）。
+ *   項目と項目の間に隙間があれば、その分も休符（r）として書く（参照実装 to_lilypond と同じ）
+ * - note が -1 以外の負の値なら例外にする。休符だけで音符が 1 つも無い入力も例外にする
  * - 小節をまたぐ音は、小節線で分けてタイ（~）でつなぐ。休符はタイなしで分ける
  * - 1 つの音符で書けない長さ（5、7、9 など）も、タイでつないで必ず表現する
+ * - 最後の小節の残りは休符で埋める（参照実装 to_lilypond と同じ）。最後の項目が小節の終わりで終わるときは足さない
  * - 各小節の終わりに小節チェック（|）を置く。位置の計算が狂うと LilyPond が警告する
  * - 入力が不正なときは例外を投げる（黙って四分音符などにしない）
  *
@@ -131,12 +143,18 @@ export function generateLilypond(notesJson) {
   let prevIndex = RELATIVE_START_INDEX;
   for (const n of notes) {
     if (n.start_u > cursor) writeSpan(n.start_u - cursor, 'r', 'r', false);
+    if (n.note === REST) {
+      // 休符は相対表記の基準(前の音)を変えない
+      writeSpan(n.dur_u, 'r', 'r', false);
+      continue;
+    }
     const { name, index } = spell(n.note);
     // タイの続きは同じ高さなので、相対表記ではオクターブ記号が要らない
     writeSpan(n.dur_u, name + octaveMarks(prevIndex, index), name, true);
     prevIndex = index;
   }
-  if (tokens.length > 0) bars.push(tokens.join(' ')); // 最後の小節が途中で終わる場合は小節チェックなし
+  // 最後の小節の残りを休符で埋める。これで最後の小節も必ず ` |` で閉じる
+  if (cursor % BAR_UNITS !== 0) writeSpan(BAR_UNITS - (cursor % BAR_UNITS), 'r', 'r', false);
 
   return `\\version "2.26.0"
 \\header {

@@ -5,70 +5,19 @@
  * ここでは LilyPond 自身に .ly を読ませ、出てきた MIDI の「音の高さ・開始位置・終わりの位置」が
  * 元の notes.json と一致するかを見る。\relative のオクターブ、タイ、休符が実際にそう解釈されている証拠になる。
  * あわせて、コンパイルのログに警告やエラー(小節チェック `|` の失敗を含む)が無いことを確かめる。
+ * 最後の小節を休符で埋めた結果も、小節チェックが通ること(位置の計算が合っていること)で確かめられる。
  *
- * 実行: node tests/lilypond-engine.test.mjs   (約 1 分。LilyPond のエンジンを読み込むため)
+ * 実行: node tests/lilypond-engine.test.mjs   (約 30 秒。LilyPond のエンジンを読み込むため)
  */
 import { generateLilypond } from '../lilypond.js';
 import { createReusableCompiler } from '../vendor/lilypond-wasm/src/index.mjs';
 import { CASES } from './lilypond-cases.mjs';
+import { parseMidi } from './midi-util.mjs';
 
 let failed = 0;
 function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`);
   if (!ok) failed++;
-}
-
-/** 標準 MIDI ファイルから { division, notes: [{note, on, off}] } を取り出す(全トラック) */
-function parseMidi(bytes) {
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const text = (at, n) => String.fromCharCode(...bytes.subarray(at, at + n));
-  if (text(0, 4) !== 'MThd') throw new Error('MIDI ヘッダーがありません');
-  const headerLen = dv.getUint32(4);
-  const trackCount = dv.getUint16(10);
-  const division = dv.getUint16(12);
-  let p = 8 + headerLen;
-
-  const events = [];
-  for (let t = 0; t < trackCount; t++) {
-    if (text(p, 4) !== 'MTrk') throw new Error('MIDI トラックがありません');
-    const end = p + 8 + dv.getUint32(p + 4);
-    p += 8;
-    let tick = 0;
-    let running = 0;
-    const vlq = () => {
-      let v = 0;
-      for (;;) { const b = bytes[p++]; v = (v << 7) | (b & 0x7f); if (!(b & 0x80)) return v; }
-    };
-    while (p < end) {
-      tick += vlq();
-      let status = bytes[p];
-      if (status < 0x80) status = running;
-      else { p++; if (status < 0xf0) running = status; }
-      if (status === 0xff) { p++; p += vlq(); }
-      else if (status === 0xf0 || status === 0xf7) { p += vlq(); }
-      else {
-        const kind = status & 0xf0;
-        const d1 = bytes[p++];
-        const d2 = kind === 0xc0 || kind === 0xd0 ? 0 : bytes[p++];
-        if (kind === 0x90 && d2 > 0) events.push({ tick, on: true, note: d1 });
-        else if (kind === 0x80 || kind === 0x90) events.push({ tick, on: false, note: d1 });
-      }
-    }
-    p = end;
-  }
-
-  events.sort((a, b) => a.tick - b.tick || (a.on ? 1 : 0) - (b.on ? 1 : 0)); // 同時刻は終わりを先に
-  const open = [];
-  const notes = [];
-  for (const e of events) {
-    if (e.on) open.push({ note: e.note, on: e.tick });
-    else {
-      const i = open.findIndex(o => o.note === e.note);
-      if (i >= 0) notes.push({ note: e.note, on: open[i].on, off: e.tick }), open.splice(i, 1);
-    }
-  }
-  notes.sort((a, b) => a.on - b.on);
-  return { division, notes };
 }
 
 const compiler = createReusableCompiler();
@@ -93,7 +42,10 @@ try {
     const { division, notes: got } = parseMidi(result.files[midiName]);
     const unit = division / 4; // 16 分音符 1 つ分の tick
 
-    const want = c.notes.notes.map(n => ({ note: n.note, on: n.start_u * unit, off: (n.start_u + n.dur_u) * unit }));
+    // 休符(note: -1)は MIDI に音として出ないので、期待からは除く
+    const want = c.notes.notes
+      .filter(n => n.note !== -1)
+      .map(n => ({ note: n.note, on: n.start_u * unit, off: (n.start_u + n.dur_u) * unit }));
     const same = got.length === want.length &&
       want.every((w, i) => got[i].note === w.note && got[i].on === w.on && got[i].off === w.off);
 
