@@ -93,6 +93,38 @@ const amp = (x) => `${x.toFixed(4)}(${dbfs(x)})`;
 
 /** LilyPond のログから、警告・エラーらしい行を取り出す */
 /**
+ * 録音(チャンネルごとの Float32Array)を 16bit PCM の WAV にする。実音声を手元の解析ツールに回すためのもの。
+ * 値は -1〜1 に丸めてから整数にする。チャンネルは交互に並べる(インターリーブ)。
+ * @param {Float32Array[]} channels 1 つ以上。長さはそろっていること
+ * @param {number} sampleRate
+ * @returns {Uint8Array}
+ */
+export function encodeWav(channels, sampleRate) {
+  if (!Array.isArray(channels) || channels.length === 0) throw new Error('チャンネルがありません');
+  const frames = channels[0].length;
+  if (channels.some(c => c.length !== frames)) throw new Error('チャンネルの長さがそろっていません');
+  if (!(sampleRate > 0)) throw new Error('サンプルレートが不正です');
+  const nch = channels.length;
+  const dataBytes = frames * nch * 2;
+  const out = new Uint8Array(44 + dataBytes);
+  const v = new DataView(out.buffer);
+  const tag = (off, str) => { for (let i = 0; i < 4; i++) out[off + i] = str.charCodeAt(i); };
+  tag(0, 'RIFF'); v.setUint32(4, 36 + dataBytes, true); tag(8, 'WAVE');
+  tag(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nch, true);
+  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * nch * 2, true); v.setUint16(32, nch * 2, true); v.setUint16(34, 16, true);
+  tag(36, 'data'); v.setUint32(40, dataBytes, true);
+  let off = 44;
+  for (let i = 0; i < frames; i++) {
+    for (let c = 0; c < nch; c++) {
+      const x = Math.max(-1, Math.min(1, channels[c][i]));
+      v.setInt16(off, Math.round(x < 0 ? x * 32768 : x * 32767), true);
+      off += 2;
+    }
+  }
+  return out;
+}
+
+/**
  * 描画の例外を、デバッグ用の記録にする。画面に出す 1 行の理由とは別に、全文を残す。
  * Error 以外が投げられても(文字列、オブジェクトなど)、読める形にする。
  * @param {*} err 投げられた値

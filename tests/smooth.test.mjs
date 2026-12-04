@@ -135,13 +135,15 @@ const same = (a, b) => show(a) === show(b);
 
 // ── 合成信号 → ピッチ検出 → 平滑化(往復) ──────────
 {
-  // 440Hz 0.6 秒の途中に 1 フレーム分だけ別の周波数(880Hz)を混ぜる
+  // 440Hz 0.6 秒の途中に、窓 1 つ分(2048 サンプル ≒ 93ms)だけ別の周波数(880Hz)を混ぜる。検出される外れ値は 2 フレーム
+  // 長さを 2048+256 から短くしたのは、YIN では窓の大半を占める混入は(外れ値でなく)正しく 880Hz と検出されるため(3 フレーム以上になる)
+  // これより短いと(1536 サンプル以下)、440Hz と 880Hz に共通の周期で 440Hz と判定され、外れ値が出ない
   const sr = 22050;
   const n = Math.floor(0.6 * sr);
   const buf = new Float32Array(n);
   for (let i = 0; i < n; i++) buf[i] = Math.sin(2 * Math.PI * 440 * i / sr);
   const glitchStart = 6000;
-  for (let i = glitchStart; i < glitchStart + 2048 + 256; i++) {
+  for (let i = glitchStart; i < glitchStart + 2048; i++) {
     buf[i] = Math.sin(2 * Math.PI * 880 * i / sr);
   }
   const frames = detectPitch(buf);
@@ -150,6 +152,7 @@ const same = (a, b) => show(a) === show(b);
   const offBefore = before.filter(m => m !== 69).length;
   const offAfter = after.filter(m => m !== 69).length;
   check('合成信号: 平滑化前は A4 以外のフレームがある(前提)', offBefore > 0, `${offBefore} フレーム`);
+  check('合成信号: 外れ値は 2 フレーム以下(中央値フィルタで消せる長さ。前提)', offBefore <= 2, `${offBefore} フレーム`);
   check('合成信号: 平滑化後は全フレームが A4(69)', offAfter === 0, `A4 以外 ${offBefore} → ${offAfter} フレーム / 全 ${after.length}`);
 }
 

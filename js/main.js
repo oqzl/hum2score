@@ -76,6 +76,7 @@ const debugPanel = document.getElementById('debug-panel');
 const debugText = document.getElementById('debug-text');
 const debugCopy = document.getElementById('btn-debug-copy');
 const debugRebuild = document.getElementById('btn-debug-rebuild');
+const debugWav = document.getElementById('btn-debug-wav');
 const debugStatus = document.getElementById('debug-status');
 
 const A4_MIN = 415;
@@ -591,7 +592,7 @@ function onRecordingComplete() {
   // デバッグ用にグローバル公開
   window.recordedAudio = recordedAudio;
   window.recorder = recorder;
-
+  updateDebugControls(); // 解析が失敗しても、録音は保存できる
   analyzeRecording();
 }
 
@@ -639,6 +640,7 @@ function renderDebug() {
 // 「再変換してデバッグ更新」は、録音済みデータがあって、解析・変換の途中でないときだけ押せる
 function updateDebugControls() {
   debugRebuild.disabled = !(recordedAudio && !analyzing && !converting);
+  debugWav.disabled = !recordedAudio;
 }
 
 debugPanel.addEventListener('toggle', renderDebug);
@@ -681,6 +683,22 @@ async function rebuildForDebug() {
   }
 }
 debugRebuild.addEventListener('click', rebuildForDebug);
+/** 保持している録音を WAV(16bit PCM、録音時のサンプルレート)で保存する。実音声を分析に回すためのもの */
+function downloadRecordingWav() {
+  if (!recordedAudio) return;
+  try {
+    const channels = [];
+    for (let c = 0; c < recordedAudio.numberOfChannels; c++) channels.push(recordedAudio.getChannelData(c));
+    const wav = debugView.encodeWav(channels, recordedAudio.sampleRate);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
+    downloadFile(wav, `hum2score-recording-${stamp}.wav`, 'audio/wav');
+    debugStatus.textContent = `録音を保存しました（${recordedAudio.duration.toFixed(1)}秒 / ${recordedAudio.sampleRate} Hz / ${channels.length}ch）`;
+  } catch (err) {
+    console.error('録音のダウンロードエラー:', err);
+    debugStatus.textContent = `録音をダウンロードできませんでした（${err.message}）`;
+  }
+}
+debugWav.addEventListener('click', downloadRecordingWav);
 
 console.log('Hum2Score Lite 起動完了');
 // コンソールから参照できるよう公開（実測や確認用）

@@ -1,110 +1,90 @@
 /**
  * pitch.js
- * 責務：f0 抽出（自己相関ベース）
+ * 責務：f0 抽出（YIN 方式）
  * 入力 → 出力：Float32Array(22050Hz) → フレーム列 { time, freq } (freq は null = 無声)
  *   time は分析窓の中心の時刻（秒）。先頭フレームは 1024 サンプル ≒ 46ms から始まる
  *
  * 設定値（tech.md 準拠）：
  *   フレーム長 2048、ホップ 256（≒11.6ms）
  *   対象域 C2–C7（65.4–2093Hz）
+ *
+ * YIN（de Cheveigné & Kawahara, 2002）：
+ *   差分関数 d(τ) → 累積平均正規化差分関数 d'(τ) = d(τ)·τ / Σd(1..τ)
+ *   d' が閾値を下回る最初の谷を基本周期とする（最大ピークを選ぶ自己相関方式より、
+ *   倍音が強い声でオクターブ下に外れにくい）。谷の位置は放物線補間で小数サンプルにする。
+ *   有声判定は d' の谷の深さ（信頼度 = 1 − d'）で行う。音量の大小には依存しない。
  */
-
 const SAMPLE_RATE = 22050;
 const FRAME_SIZE = 2048;
 const HOP_SIZE = 256;
 const MIN_FREQ = 65.4;  // C2
 const MAX_FREQ = 2093;  // C7
-
 // 周波数 → ラグ範囲
 const MIN_LAG = Math.floor(SAMPLE_RATE / MAX_FREQ);
 const MAX_LAG = Math.ceil(SAMPLE_RATE / MIN_FREQ);
-
+/** 差分関数を足し合わせる長さ。τ の最大(+1、谷の補間用)まで窓内に収める（YIN 標準の W = 窓長 − τmax） */
+const INTEGRATION_SIZE = FRAME_SIZE - MAX_LAG - 1;
 /**
- * 自己相関関数（Autocorrelation）
- * @param {Float32Array} frame - 分析フレーム
- * @param {number} lag - ラグ（遅延サンプル数）
- * @returns {number} 自己相関値
+ * 有声とみなす d' の上限（信頼度 = 1 − d' が 0.8 以上）。
+ * 論文の既定は 0.1〜0.15。声のビブラートや息混じりで谷が浅くなるため少し緩めてある。
+ * 周期的でない音（息・雑音）は d' が 1 付近に張り付くので、この値では有声にならない。
  */
-function autocorrelation(frame, lag) {
-  let sum = 0;
-  const len = frame.length - lag;
-  for (let i = 0; i < len; i++) {
-    sum += frame[i] * frame[i + lag];
-  }
-  return sum;
-}
-
-/**
- * 自己相関のピーク位置を放物線補間で小数サンプルまで求める。
- * 重なり長で正規化した値を使い、ラグが長いほど和が小さくなる偏りを除く。
- * @param {Float32Array} frame
- * @param {number} lag - 整数ラグ（自己相関が最大の位置）
- * @returns {number} 補間後のラグ（ピークでなければ lag のまま）
- */
-function refineLag(frame, lag) {
-  const n = frame.length;
-  const v = (l) => autocorrelation(frame, l) / (n - l);
-  const a = v(lag - 1);
-  const b = v(lag);
-  const c = v(lag + 1);
-  const denom = a - 2 * b + c;
-  if (denom >= 0) return lag;
-  const delta = 0.5 * (a - c) / denom;
-  if (Math.abs(delta) > 1) return lag;
-  return lag + delta;
-}
-
+const VOICING_THRESHOLD = 0.2;
+/** 完全な無音（デジタルゼロ付近）だけを除く下限 RMS。0 で割る計算を避けるためのもので、有声判定の閾値ではない */
+const SILENCE_RMS = 1e-4;
+/** d'(τ)。フレームごとに使い回す作業領域 */
+const cmnd = new Float64Array(MAX_LAG + 2);
 /**
  * 1フレームの基本周波数を推定
- * @param {Float32Array} frame - 分析フレーム
+ * @param {Float32Array} frame - 分析フレーム（FRAME_SIZE サンプル）
  * @returns {number|null} 推定周波数（Hz）、無声なら null
  */
 function estimateF0(frame) {
-  // エネルギーチェック（無声判定）
-  let energy = 0;
-  for (let i = 0; i < frame.length; i++) {
-    energy += frame[i] * frame[i];
-  }
-  energy /= frame.length;
-  
-  // エネルギー閾値（調整可能）
-  const ENERGY_THRESHOLD = 0.001;
-  if (energy < ENERGY_THRESHOLD) {
-    return null;
-  }
-
-  // 自己相関を計算
-  const r0 = autocorrelation(frame, 0);
-  if (r0 === 0) return null;
-
-  let maxCorr = -Infinity;
-  let bestLag = 0;
-
-  for (let lag = MIN_LAG; lag <= MAX_LAG; lag++) {
-    const corr = autocorrelation(frame, lag) / r0; // 正規化
-    if (corr > maxCorr) {
-      maxCorr = corr;
-      bestLag = lag;
+  let sumSq = 0;
+  for (let i = 0; i < frame.length; i++) sumSq += frame[i] * frame[i];
+  if (Math.sqrt(sumSq / frame.length) < SILENCE_RMS) return null;
+  let running = 0; // d(1..τ) の累積
+  const step = (tau) => {
+    // 比べる 2 区間 [o, o+W) と [o+τ, o+τ+W) の中央を、窓の中央(= フレームの時刻)にそろえる
+    const o = (FRAME_SIZE - INTEGRATION_SIZE - tau) >> 1;
+    let d = 0;
+    for (let j = o; j < o + INTEGRATION_SIZE; j++) {
+      const diff = frame[j] - frame[j + tau];
+      d += diff * diff;
     }
+    running += d;
+    cmnd[tau] = running > 0 ? (d * tau) / running : 1;
+  };
+  cmnd[0] = 1;
+  // 周波数範囲より高い側（τ < MIN_LAG）も累積には含める。谷として採るのは範囲内だけ
+  let tau = 1;
+  for (; tau <= MAX_LAG; tau++) {
+    step(tau);
+    if (tau >= MIN_LAG && cmnd[tau] < VOICING_THRESHOLD) break;
   }
-
-  // 相関閾値（調整可能）
-  const CORR_THRESHOLD = 0.3;
-  if (maxCorr < CORR_THRESHOLD) {
-    return null;
+  if (tau > MAX_LAG) return null; // 閾値を下回る谷がない = 周期的でない（無声）
+  // 谷の底まで下る
+  step(tau + 1);
+  while (cmnd[tau + 1] < cmnd[tau] && tau + 1 <= MAX_LAG) {
+    tau++;
+    step(tau + 1);
   }
-
-  // 周波数計算（ラグは小数精度に補間する）
-  const freq = SAMPLE_RATE / refineLag(frame, bestLag);
-  
+  if (tau > MAX_LAG) return null;
+  // 放物線補間で小数ラグにする
+  const a = cmnd[tau - 1];
+  const b = cmnd[tau];
+  const c = cmnd[tau + 1];
+  const denom = a - 2 * b + c;
+  let lag = tau;
+  if (denom > 0) {
+    const delta = 0.5 * (a - c) / denom;
+    if (Math.abs(delta) <= 1) lag = tau + delta;
+  }
+  const freq = SAMPLE_RATE / lag;
   // 範囲外は無効
-  if (freq < MIN_FREQ || freq > MAX_FREQ) {
-    return null;
-  }
-
+  if (freq < MIN_FREQ || freq > MAX_FREQ) return null;
   return freq;
 }
-
 /**
  * ピッチ検出（メイン関数）
  * @param {Float32Array} samples - 22050Hz モノラル音声

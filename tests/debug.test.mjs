@@ -5,7 +5,7 @@
  */
 import {
   UNVOICED, midiLabel, runLengthEncode, formatRuns, countTransitions, audioStats, recordingStats,
-  pitchFrameLabels, smoothedFrameLabels, formatNoteList, buildDebugReport, describeRenderFailure,
+  pitchFrameLabels, smoothedFrameLabels, formatNoteList, buildDebugReport, describeRenderFailure, encodeWav,
 } from '../js/debug.js';
 import { detectPitch } from '../js/pitch.js';
 import { smoothPitch } from '../js/notes.js';
@@ -193,6 +193,22 @@ const section = (text, n) => {
   check('メッセージが空の例外でも、空欄にならない', empty.message.length > 0);
   const ok = buildDebugReport({ ...base, convert: { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: ['Success'], renderError: null } });
   check('成功時は例外欄を出さない', !section(ok, 6).includes('例外のメッセージ全文'));
+}
+// ── 録音の WAV 書き出し ──
+{
+  const ch = new Float32Array([0, 0.5, -0.5, 1, -1, 2, -2]);
+  const wav = encodeWav([ch], 22050);
+  const v = new DataView(wav.buffer);
+  const str = (o) => String.fromCharCode(...wav.slice(o, o + 4));
+  check('WAV: ヘッダ(RIFF/WAVE/fmt/data)とサイズ', str(0) === 'RIFF' && str(8) === 'WAVE' && str(12) === 'fmt ' && str(36) === 'data' && v.getUint32(4, true) === wav.length - 8 && v.getUint32(40, true) === ch.length * 2 && wav.length === 44 + ch.length * 2);
+  check('WAV: PCM 16bit・モノラル・サンプルレート・バイトレート', v.getUint16(20, true) === 1 && v.getUint16(22, true) === 1 && v.getUint32(24, true) === 22050 && v.getUint32(28, true) === 44100 && v.getUint16(32, true) === 2 && v.getUint16(34, true) === 16);
+  const s = (i) => v.getInt16(44 + i * 2, true);
+  check('WAV: 値の変換（0, ±0.5, ±1 と、範囲外は ±1 に丸める）', s(0) === 0 && s(1) === 16384 && s(2) === -16384 && s(3) === 32767 && s(4) === -32768 && s(5) === 32767 && s(6) === -32768, [0, 1, 2, 3, 4, 5, 6].map(s).join(','));
+  const st = encodeWav([new Float32Array([0.5, 0.25]), new Float32Array([-0.5, -0.25])], 48000);
+  const sv = new DataView(st.buffer);
+  check('WAV: 2ch は交互に並べる', sv.getUint16(22, true) === 2 && sv.getUint16(32, true) === 4 && sv.getInt16(44, true) === 16384 && sv.getInt16(46, true) === -16384 && sv.getInt16(48, true) === 8192 && sv.getInt16(50, true) === -8192);
+  const thrown = (fn) => { try { fn(); return null; } catch (e) { return e.message; } };
+  check('WAV: 空・長さ不一致・不正なサンプルレートは例外', thrown(() => encodeWav([], 44100)) !== null && thrown(() => encodeWav([new Float32Array(2), new Float32Array(3)], 44100)) !== null && thrown(() => encodeWav([new Float32Array(2)], 0)) !== null);
 }
 // ── レポート: まだ変換していない・不正な設定 ──
 {
