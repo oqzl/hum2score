@@ -22,7 +22,7 @@ import * as i18n from './i18n.js';
 // 解析・変換・再生・デバッグは録音と同じ経路を通る）。bpm はこの録音のテンポ。読み込んだときに BPM 欄へ入れる（自動推定ではなく、サンプルの固定値）
 // ファイルは 22050Hz モノラル 16bit に変換して同梱した（元の 44.1kHz と、検出される音符列・notes.json が同じことを確認済み）。
 // 長さ 36 秒。録音の上限（マイクだけの制限）は受けない
-const SAMPLE = { url: 'assets/furusato.wav', name: 'furusato.wav', bpm: 81 };
+const SAMPLE = { url: 'assets/furusato.wav', name: 'furusato.wav', bpm: 80 };
 
 // ───────────────────────── 状態 ─────────────────────────
 let recordedAudio = null;   // 録音（AudioBuffer）。変換に失敗しても捨てない
