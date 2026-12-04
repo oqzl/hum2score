@@ -6,7 +6,7 @@
  *
  * 設定値（tech.md 準拠）：
  *   フレーム長 2048、ホップ 256（≒11.6ms）
- *   対象域 C2–C7（65.4–2093Hz）
+ *   対象域 C2–C6（65.4–1050Hz）
  *
  * YIN（de Cheveigné & Kawahara, 2002）：
  *   差分関数 d(τ) → 累積平均正規化差分関数 d'(τ) = d(τ)·τ / Σd(1..τ)
@@ -18,7 +18,10 @@ const SAMPLE_RATE = 22050;
 const FRAME_SIZE = 2048;
 const HOP_SIZE = 256;
 const MIN_FREQ = 65.4;  // C2
-const MAX_FREQ = 2093;  // C7
+// 上限は C6（1046.5Hz）の少し上。以前は C7（2093Hz）だったが、実声（歌詞付きの歌唱）で、フレーズの間の
+// 吸気音（1.5〜2.0kHz に集中する息の音）が周期的に見えて音符（MIDI 91 以上）と誤認された。
+// 鼻歌・歌の旋律は C6 を超えないので、上限を下げてもふつうの音域は失わない
+const MAX_FREQ = 1050;  // C6 の少し上
 // 周波数 → ラグ範囲
 const MIN_LAG = Math.floor(SAMPLE_RATE / MAX_FREQ);
 const MAX_LAG = Math.ceil(SAMPLE_RATE / MIN_FREQ);

@@ -9,6 +9,9 @@ const MAX_DURATION_SEC = 15;
 /** 解析用にリサンプルするサンプルレート(Hz)。解析した音声の長さ(秒) = サンプル数 / この値 */
 export const ANALYSIS_SAMPLE_RATE = 22050;
 
+/** 解析用の音声にかける低域通過フィルタの遮断周波数(Hz)。resample() で使う */
+export const ANALYSIS_LOWPASS_HZ = 1200;
+
 let mediaRecorder = null;
 let audioChunks = [];
 /** 録音中の波形表示用。マイク → AnalyserNode（スピーカーにはつながない）。録音を止めたら閉じる */
@@ -46,7 +49,12 @@ export async function start(onTick, onAutoStop) {
 
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    // ブラウザの音声処理を切る。エコー除去・雑音除去・自動音量は通話向けで、
+    // 伸ばした声を「雑音」として削ったり音量を揺らしたりして、ピッチ検出の邪魔になる
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      video: false,
+    });
   } catch (err) {
     closeMonitor();
     throw err;
@@ -201,7 +209,15 @@ export async function resample(audioBuffer) {
 
   const source = offlineCtx.createBufferSource();
   source.buffer = audioBuffer;
-  source.connect(offlineCtx.destination);
+  // 解析用だけに低域通過フィルタをかける（録音の再生と WAV の保存には影響しない）。
+  // ピッチ検出の上限（pitch.js の MAX_FREQ、約 1050Hz）より上にある吸気音・歯擦音（1.5kHz〜）を弱め、
+  // 音符と誤認しにくくする。Q は Butterworth（通過域が平ら）になる値。Web Audio の lowpass の Q は dB で指定する
+  const lowpass = offlineCtx.createBiquadFilter();
+  lowpass.type = 'lowpass';
+  lowpass.frequency.value = ANALYSIS_LOWPASS_HZ;
+  lowpass.Q.value = 20 * Math.log10(Math.SQRT1_2); // ≒ -3.01 dB（Q = 1/√2）
+  source.connect(lowpass);
+  lowpass.connect(offlineCtx.destination);
   source.start();
 
   const rendered = await offlineCtx.startRendering();

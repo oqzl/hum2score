@@ -18,12 +18,17 @@
  *
  * BPM は引数で受け取る（画面の BPM 入力は pipeline.js 経由で渡る）。自動推定はしない。
  *
- * 参照実装との違いは、次の 2 点だけ：
+ * 参照実装との違いは、次の 3 点だけ：
  *   - 入力の検査を足した（NaN や bpm <= 0 は、参照では Python の例外か無限大・NaN になる）
  *   - quantize() は、音だけの音符列（notes.js の出力）から、音の間に休符の区間を補って quantizeSegments() に渡す。
  *     先頭の休符は補わない（どうせ位相合わせで捨てるため。参照は、先頭の無声が 1 ユニット未満のとき
  *     休符が最小 1 ユニットに繰り上がって最初の音を 1 ユニット削るので、それを避ける）。
  *     末尾の休符は、録音の終わり（options.endSec）が渡されたときだけ補う
+ *   - 【参照実装からの意図的な逸脱】quantize() で、音と音の隙間が unit/2（16 分音符の半分）未満なら、休符の区間を作らず、
+ *     直前の音の終わりを次の音の開始まで延ばして繋ぐ。参照の流れでは、こうした短い休符も丸めで最小 1 ユニットに
+ *     繰り上がり、次の音の頭を 1 ユニット削る。次の音が短いと削られて消えてしまう（実声の歌唱で、
+ *     子音などでできる数十 ms の隙間のあとの短い音が消えた）。unit/2 未満の隙間は、丸めると長さ 0 になる＝
+ *     グリッド上では休符として表せない長さなので、繋いでも楽譜に出る休符は変わらない
  */
 
 /** notes.json で休符を表す note の値 */
@@ -31,6 +36,10 @@ const REST = -1;
 
 /** quantize() で、前の音の終わりと次の音の開始がこの秒数以内なら「続いている」とみなす（浮動小数点の誤差を吸収） */
 const ADJACENT_EPS_SEC = 1e-6;
+/**
+ * quantize() で、音と音の隙間がこの割合 × unit 未満なら休符を作らず直前の音に繋ぐ（参照実装からの意図的な逸脱。上の説明を参照）
+ */
+const JOIN_GAP_UNITS = 0.5;
 
 /**
  * Python の % と同じ（m > 0 なら必ず 0 以上）。
@@ -206,6 +215,7 @@ export function quantize(notes, bpm, options = {}) {
 
   const segments = [];
   let prevEnd = null;
+  const joinGapSec = (60.0 / bpm / 4.0) * JOIN_GAP_UNITS; // unit/2
   notes.forEach((n, i) => {
     if (!Number.isInteger(n.midi) || n.midi < 0) {
       throw new Error(`${i + 1} 番目の音符: midi は 0 以上の整数の MIDI ノート番号にしてください。休符は音符列に入れません（受け取った値: ${n.midi}）`);
@@ -215,7 +225,11 @@ export function quantize(notes, bpm, options = {}) {
     }
     let start = n.startSec;
     if (prevEnd !== null) {
-      if (start - prevEnd > ADJACENT_EPS_SEC) {
+      const gap = start - prevEnd;
+      if (gap > ADJACENT_EPS_SEC && gap < joinGapSec) {
+        // 隙間が unit/2 未満：休符を作らず、直前の音を次の音の開始まで延ばして繋ぐ（参照実装からの意図的な逸脱）
+        segments[segments.length - 1].end = start;
+      } else if (gap > ADJACENT_EPS_SEC) {
         segments.push({ note: REST, start: prevEnd, end: start });
       } else if (Math.abs(start - prevEnd) <= ADJACENT_EPS_SEC) {
         start = prevEnd; // 続いている音は、同じ境界の値を共有して、丸めが食い違わないようにする

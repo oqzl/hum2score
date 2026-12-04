@@ -172,6 +172,43 @@ expectSegs('休符だけの入力は空', 120, [[-1, 0, 2.0]], []);
   check('quantize(): endSec が NaN なら例外', throwsOf(() => quantize(odd, 120, { endSec: NaN })));
 }
 
+// ── G2. quantize(): 音と音の隙間が unit/2 未満なら休符を作らず、直前の音に繋ぐ(参照実装からの意図的な逸脱) ──
+{
+  const q = (rows, bpm = 120, opts) => quantize(rows.map(([midi, startSec, durSec]) => ({ midi, startSec, durSec })), bpm, opts).notes;
+  const ref = (segs, bpm = 120) => quantizeSegments(segs.map(([note, start, end]) => ({ note, start, end })), bpm); // 参照どおりの扱い(休符の区間あり)
+  // BPM 120: unit = 0.125 秒、unit/2 = 0.0625 秒
+  const joined = q([[60, 0, 0.5], [62, 0.55, 0.5]]);
+  check('隙間 0.05 秒(< unit/2): 休符を作らず、ド 4 → レ 4 に繋ぐ', J(joined) === J([{ note: 60, start_u: 0, dur_u: 4 }, { note: 62, start_u: 4, dur_u: 4 }]), fmt(joined));
+  const refJoined = ref([[60, 0, 0.5], [-1, 0.5, 0.55], [62, 0.55, 1.05]]);
+  check('(参照の扱い) 同じ入力を休符の区間つきで渡すと、休符が 1 ユニットに繰り上がって次の音が削られる', J(refJoined) !== J(joined) && refJoined.some(n => n.note === -1), fmt(refJoined));
+  // 実声で起きた形: 短い隙間のあとの短い音が、参照の扱いでは削られて消える
+  const short = q([[60, 0, 0.5], [62, 0.54, 0.1], [64, 0.64, 0.5]]);
+  check('隙間 0.04 秒のあとの短い音(0.1 秒)が消えない(ド・レ・ミの 3 音が残る)', J(short.map(n => n.note)) === J([60, 62, 64]), fmt(short));
+  const refShort = ref([[60, 0, 0.5], [-1, 0.5, 0.54], [62, 0.54, 0.64], [64, 0.64, 1.14]]);
+  check('(参照の扱い) 同じ入力では、短い音(レ)が消える', !refShort.some(n => n.note === 62), fmt(refShort));
+  // unit/2 以上の隙間は、今までどおり休符の区間にする
+  const kept = q([[60, 0, 0.5], [62, 0.57, 0.5]]);
+  check('隙間 0.07 秒(≧ unit/2): 今までどおり休符の区間として扱う(参照と同じ出力)', J(kept) === J(ref([[60, 0, 0.5], [-1, 0.5, 0.57], [62, 0.57, 1.07]])), fmt(kept));
+  const atHalf = q([[60, 0, 0.5], [62, 0.5625, 0.5]]);
+  check('隙間がちょうど unit/2(0.0625 秒)なら繋がない(「未満」)', J(atHalf) === J(ref([[60, 0, 0.5], [-1, 0.5, 0.5625], [62, 0.5625, 1.0625]])), fmt(atHalf));
+  const wide = q([[60, 0, 0.5], [62, 1.0, 0.5]]);
+  check('長い隙間(0.5 秒)は休符の項目になる', J(wide) === J([{ note: 60, start_u: 0, dur_u: 4 }, { note: -1, start_u: 4, dur_u: 4 }, { note: 62, start_u: 8, dur_u: 4 }]), fmt(wide));
+  // unit/2 は BPM で変わる: BPM 60 なら unit/2 = 0.125 秒
+  const slow = q([[60, 0, 1.0], [62, 1.1, 1.0]], 60);
+  check('BPM 60(unit/2 = 0.125 秒): 隙間 0.1 秒は繋ぐ', !slow.some(n => n.note === -1) && J(slow.map(n => n.note)) === J([60, 62]), fmt(slow));
+  const fast = q([[60, 0, 0.25], [62, 0.3, 0.25]], 240);
+  check('BPM 240(unit/2 ≒ 0.031 秒): 隙間 0.05 秒は繋がず、休符の区間にする', J(fast) === J(ref([[60, 0, 0.25], [-1, 0.25, 0.3], [62, 0.3, 0.55]], 240)), fmt(fast));
+  // 同じ音どうしが短い隙間で続くと、繋いだ結果 1 音にまとまる(量子化の「連続する同じ音の結合」による)
+  const sameNote = q([[60, 0, 0.5], [60, 0.55, 0.5]]);
+  check('同じ音が 0.05 秒の隙間で続くと、繋がって 1 音(8 ユニット)になる', J(sameNote) === J([{ note: 60, start_u: 0, dur_u: 8 }]), fmt(sameNote));
+  // 末尾の無音(endSec)の扱いは変えない
+  const tail = q([[60, 0, 0.5], [62, 0.5, 0.4]], 120, { endSec: 0.92 });
+  check('末尾の無音は、短くても今までどおり(endSec の扱いは変えない)', J(tail) === J(quantize([{ midi: 60, startSec: 0, durSec: 0.5 }, { midi: 62, startSec: 0.5, durSec: 0.4 }], 120, { endSec: 0.92 }).notes) && !tail.some(n => n.note === -1), fmt(tail));
+  const input = [{ midi: 60, startSec: 0, durSec: 0.5 }, { midi: 62, startSec: 0.55, durSec: 0.5 }];
+  const copy = J(input);
+  quantize(input, 120);
+  check('隙間を繋いでも、入力の音符列は変更しない', J(input) === copy);
+}
 // ── H. 出力が生成側(.ly / MIDI)にそのまま渡せる ──────────────
 {
   let lyOk = 0, lyBad = [], midiOk = 0, midiBad = [], skipped = 0;
