@@ -268,7 +268,7 @@ async function showScore(data, source, seq) {
     // 理由は 1 行目だけを出す(読み込みの失敗などは、メッセージにスタックトレースが続く)
     const reason = String(err && err.message ? err.message : err).split('\n')[0];
     setConvertStatus(`エラー: 楽譜の描画に失敗しました（${reason}）。.ly と MIDI のダウンロードは使えます。`, true);
-    if (lastConvert) { lastConvert.renderError = reason; lastConvert.logs = err && err.logs ? err.logs : null; } // デバッグ表示のための観測
+    if (lastConvert) { lastConvert.renderError = reason; lastConvert.renderFailure = debugView.describeRenderFailure(err, data.ly, performance.now() - t0); lastConvert.logs = err && err.logs ? err.logs : null; } // デバッグ表示のための観測
   }
   debug.timings.renderMs = performance.now() - t0;
   renderDebug();

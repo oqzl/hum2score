@@ -92,6 +92,28 @@ const dbfs = (x) => (x > 0 ? `${(20 * Math.log10(x)).toFixed(1)} dBFS` : '-∞ d
 const amp = (x) => `${x.toFixed(4)}(${dbfs(x)})`;
 
 /** LilyPond のログから、警告・エラーらしい行を取り出す */
+/**
+ * 描画の例外を、デバッグ用の記録にする。画面に出す 1 行の理由とは別に、全文を残す。
+ * Error 以外が投げられても(文字列、オブジェクトなど)、読める形にする。
+ * @param {*} err 投げられた値
+ * @param {string} ly 描画しようとした .ly
+ * @param {number} elapsedMs 描画を始めてから失敗するまでの時間
+ */
+export function describeRenderFailure(err, ly, elapsedMs) {
+  let message;
+  if (err && typeof err.message === 'string' && err.message !== '') {
+    message = err.message;
+  } else if (typeof err === 'string' && err !== '') {
+    message = err;
+  } else {
+    try { message = JSON.stringify(err); } catch { message = undefined; }
+    if (message === undefined || message === '{}') message = String(err);
+    if (err && err.name) message = `${err.name}: ${message}`;
+  }
+  const stack = err && typeof err.stack === 'string' ? err.stack : '';
+  return { message, stack, ly, elapsedMs };
+}
+
 function problemLines(logs) {
   return (logs ?? []).filter(l => /warning|error|fatal|failed|barcheck/i.test(l));
 }
@@ -224,6 +246,13 @@ export function buildDebugReport(s) {
   if (c && c.ly) {
     L.push('--- LilyPond のログ ---');
     if (c.renderError) L.push(`描画エラー: ${c.renderError}`);
+    const f = c.renderFailure;
+    if (f) {
+      L.push(`描画にかかった時間(失敗まで): ${Math.round(f.elapsedMs)} ms`);
+      L.push('--- 例外のメッセージ全文 ---', f.message);
+      if (f.stack) L.push('--- 例外のスタック ---', f.stack);
+      L.push('--- 描画しようとした .ly の全文 ---', String(f.ly ?? '').replace(/\n$/, ''));
+    }
     if (c.logs === null || c.logs === undefined) {
       if (!c.renderError) L.push('(描画を実行していない、またはまだ終わっていないため、ログはありません)');
     } else {

@@ -5,7 +5,7 @@
  */
 import {
   UNVOICED, midiLabel, runLengthEncode, formatRuns, countTransitions, audioStats, recordingStats,
-  pitchFrameLabels, smoothedFrameLabels, formatNoteList, buildDebugReport,
+  pitchFrameLabels, smoothedFrameLabels, formatNoteList, buildDebugReport, describeRenderFailure,
 } from '../js/debug.js';
 import { detectPitch } from '../js/pitch.js';
 import { smoothPitch } from '../js/notes.js';
@@ -173,6 +173,27 @@ const section = (text, n) => {
   check('ログ: 描画がまだのときは、その旨を書く', section(pending, 6).includes('描画を実行していない、またはまだ終わっていない'));
 }
 
+// ── レポート: 描画の例外の全文を残す ──
+{
+  const sample = buildFromNotesJson({ bpm: 120, notes: [{ note: 60, start_u: 0, dur_u: 4 }] });
+  const base = { now: new Date(0), settings: { a4: 440, bpm: 120, a4Text: '440', bpmText: '120' }, recording: null, analysis: null, pitchFrames: null };
+  const multi = new Error('RuntimeError: memory access out of bounds\n    at wasm-function[1234]\n    at compile (lilypond.js:1)');
+  const f = describeRenderFailure(multi, sample.ly, 1234.6);
+  check('describeRenderFailure: メッセージは改行を含む全文、.ly と時間もそのまま', f.message === multi.message && f.message.includes('wasm-function[1234]') && f.ly === sample.ly && f.elapsedMs === 1234.6 && typeof f.stack === 'string');
+  const text = buildDebugReport({ ...base, convert: { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: null, renderError: 'RuntimeError: memory access out of bounds', renderFailure: f } });
+  const s6 = section(text, 6);
+  check('描画の例外: フェーズ6に 1 行の理由とは別に、メッセージ全文(複数行)が残る', s6.includes('描画エラー: RuntimeError: memory access out of bounds\n') && s6.includes('--- 例外のメッセージ全文 ---\nRuntimeError: memory access out of bounds\n    at wasm-function[1234]\n    at compile (lilypond.js:1)'));
+  check('描画の例外: 描画しようとした .ly の全文が残る', s6.includes('--- 描画しようとした .ly の全文 ---\n' + sample.ly.replace(/\n$/, '')));
+  check('描画の例外: 失敗までの時間(ms)が残る', s6.includes('描画にかかった時間(失敗まで): 1235 ms'));
+  const str = describeRenderFailure('Failed to fetch', 'x', 5);
+  check('文字列が投げられても、メッセージ全文になる', str.message === 'Failed to fetch' && str.stack === '');
+  const obj = describeRenderFailure({ name: 'abort', code: 7 }, 'x', 5);
+  check('Error でない物が投げられても、中身が読める(空にならない)', obj.message.includes('abort') && obj.message.includes('7'));
+  const empty = describeRenderFailure(new Error(''), 'x', 5);
+  check('メッセージが空の例外でも、空欄にならない', empty.message.length > 0);
+  const ok = buildDebugReport({ ...base, convert: { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: ['Success'], renderError: null } });
+  check('成功時は例外欄を出さない', !section(ok, 6).includes('例外のメッセージ全文'));
+}
 // ── レポート: まだ変換していない・不正な設定 ──
 {
   const text = buildDebugReport({ now: new Date(0), settings: { a4: null, bpm: null, a4Text: '99', bpmText: '120.5' }, recording: null, analysis: null, pitchFrames: null, convert: null });
