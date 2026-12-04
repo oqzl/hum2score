@@ -35,6 +35,8 @@ const SAMPLE_NOTES = {
 
 // ───────────────────────── 状態 ─────────────────────────
 let recordedAudio = null;   // 録音（AudioBuffer）。変換に失敗しても捨てない
+let playbackAudio = null;   // 「録音を再生」で流す音（AudioBuffer）。録音したらその録音、サンプル旋律を読み込んだらサンプルの音
+                            // （再生する音だけを差し替える。解析・変換・デバッグ・WAV の保存は recordedAudio のまま）
 let pitchFrames = null;     // ピッチ検出の結果。録音ごとに 1 回だけ作る
 let analyzedSec = null;     // 解析した音声の長さ（秒）。量子化の endSec に必ず渡す
 let analyzing = false;      // 録音を解析している途中か
@@ -406,6 +408,7 @@ async function showSample() {
     await nextFrame();
     if (seq !== convertSeq) return;
     const data = pipeline.buildFromNotesJson({ ...SAMPLE_NOTES, bpm });
+    useSampleForPlayback(data.notesJson); // 「録音を再生」でサンプルの音が流れるようにする（変換・描画とは別に進む）
     conv.notesJson = data.notesJson;
     conv.ly = data.ly;
     conv.ok = true;
@@ -606,6 +609,8 @@ btnRecord.addEventListener('click', async () => {
     micError.hidden = true;
     recordError.hidden = true;
     playbackRow.hidden = true;
+    playbackAudio = null;
+    sampleAudioSeq++; // 作りかけのサンプルの音は使わない
     // 前の録音の解析結果と楽譜は破棄する（新しい録音の結果とまぎれないように）
     analysisId++;
     pitchFrames = null;
@@ -711,6 +716,7 @@ function onRecordingComplete() {
   btnStop.hidden = true;
   recordError.hidden = true;
   i18n.bind(recordStatus, 'record.done', { sec: recordedAudio.duration.toFixed(1) });
+  playbackAudio = recordedAudio; // 「録音を再生」は、いま録った音
   playbackRow.hidden = false;
   console.log('録音完了:', recordedAudio.duration, '秒', recordedAudio.sampleRate, 'Hz');
 
@@ -721,13 +727,30 @@ function onRecordingComplete() {
   analyzeRecording();
 }
 
+/**
+ * サンプル旋律の音を作り、「録音を再生」の対象をそれに差し替える（サンプルを「現在の録音」として聞けるように）。
+ * 作っている間に録音し直したら、作った音は使わない。失敗しても変換・楽譜の表示には影響しない
+ */
+let sampleAudioSeq = 0;
+async function useSampleForPlayback(notesJson) {
+  const mySeq = ++sampleAudioSeq;
+  try {
+    const buf = await player.renderNotesAudio(notesJson);
+    if (mySeq !== sampleAudioSeq) return;
+    playbackAudio = buf;
+    playbackRow.hidden = false;
+  } catch (err) {
+    console.error('サンプルの音を作れませんでした:', err);
+  }
+}
+
 // 録音再生
 btnPlayRecording.addEventListener('click', async () => {
-  if (!recordedAudio) return;
+  if (!playbackAudio) return;
   try {
     btnPlayRecording.disabled = true;
     i18n.bind(btnPlayRecording, 'btn.playingRecording');
-    await recorder.playBack(recordedAudio);
+    await recorder.playBack(playbackAudio);
   } catch (err) {
     console.error('再生エラー:', err);
   } finally {

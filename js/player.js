@@ -109,3 +109,37 @@ export async function playMidi(midiBytes, { onStop } = {}) {
   }
   if (onStop) playerEl.addEventListener('stop', () => onStop(), { once: true });
 }
+
+/**
+ * notes.json を音にする（AudioBuffer）。サンプル旋律を「録音の再生」で聞けるようにするためのもの。
+ * 三角波の簡易な合成で、各音の頭と終わりに短いフェードをかける。休符（note: -1）は無音。
+ * 楽譜・MIDI の生成には使わない（それらは notes.json から別に作る）。
+ * @param {{bpm: number, notes: Array<{note: number, start_u: number, dur_u: number}>}} notesJson
+ * @param {{sampleRate?: number, refA4?: number}} [opts]
+ * @returns {Promise<AudioBuffer>}
+ */
+export async function renderNotesAudio(notesJson, { sampleRate = 44100, refA4 = 440 } = {}) {
+  const unitSec = 60 / notesJson.bpm / 4;
+  const endU = Math.max(0, ...notesJson.notes.map(n => n.start_u + n.dur_u));
+  const tailSec = 0.3;
+  const length = Math.ceil((endU * unitSec + tailSec) * sampleRate);
+  const ctx = new OfflineAudioContext(1, length, sampleRate);
+  const FADE = 0.01;
+  for (const n of notesJson.notes) {
+    if (n.note < 0) continue;
+    const t0 = n.start_u * unitSec;
+    const t1 = (n.start_u + n.dur_u) * unitSec;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = refA4 * Math.pow(2, (n.note - 69) / 12);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(0.4, t0 + FADE);
+    g.gain.setValueAtTime(0.4, Math.max(t0 + FADE, t1 - 3 * FADE));
+    g.gain.linearRampToValueAtTime(0, t1);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t1 + 0.01);
+  }
+  return ctx.startRendering();
+}
