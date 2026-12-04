@@ -194,6 +194,18 @@ const section = (text, n) => {
   const ok = buildDebugReport({ ...base, convert: { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: ['Success'], renderError: null } });
   check('成功時は例外欄を出さない', !section(ok, 6).includes('例外のメッセージ全文'));
 }
+// ── 描画の再試行の記録 ──
+{
+  const sample = buildFromNotesJson({ bpm: 120, notes: [{ note: 60, start_u: 0, dur_u: 4 }] });
+  const base = { now: new Date(0), settings: { a4: 440, bpm: 120, a4Text: '440', bpmText: '120' }, recording: null, analysis: null, pitchFrames: null };
+  const conv = { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly };
+  const first = describeRenderFailure(new Error('RuntimeError: unreachable\n    at wasm-function[9]'), sample.ly, 812);
+  const okAfter = buildDebugReport({ ...base, convert: { ...conv, logs: ['Success'], renderError: null, renderFirstFailure: first } });
+  check('再試行で成功: 1 回目の失敗と全文がフェーズ6に残り、「成功」と書く', section(okAfter, 6).includes('1 回目の描画は失敗(812 ms)。コンパイラを作り直して再試行した結果、成功') && section(okAfter, 6).includes('--- 1 回目の例外のメッセージ全文 ---\nRuntimeError: unreachable\n    at wasm-function[9]'));
+  const final = describeRenderFailure(new Error('TypeError: Failed to fetch'), sample.ly, 2000);
+  const bothFail = buildDebugReport({ ...base, convert: { ...conv, logs: null, renderError: 'TypeError: Failed to fetch', renderFirstFailure: first, renderFailure: final } });
+  check('再試行も失敗: 1 回目と最後の両方の全文、.ly、失敗までの時間が残る', section(bothFail, 6).includes('再試行も失敗') && section(bothFail, 6).includes('1 回目の例外のメッセージ全文') && section(bothFail, 6).includes('--- 例外のメッセージ全文 ---\nTypeError: Failed to fetch') && section(bothFail, 6).includes('描画にかかった時間(失敗まで): 2000 ms') && section(bothFail, 6).includes('--- 描画しようとした .ly の全文 ---'));
+}
 // ── 録音の WAV 書き出し ──
 {
   const ch = new Float32Array([0, 0.5, -0.5, 1, -1, 2, -2]);

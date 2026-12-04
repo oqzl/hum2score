@@ -11,6 +11,9 @@ export const ANALYSIS_SAMPLE_RATE = 22050;
 
 let mediaRecorder = null;
 let audioChunks = [];
+/** 録音中の波形表示用。マイク → AnalyserNode（スピーカーにはつながない）。録音を止めたら閉じる */
+let monitorCtx = null;
+let analyser = null;
 let timerIntervalId = null;
 let autoStopTimeoutId = null;
 
@@ -31,7 +34,38 @@ export async function start(onTick, onAutoStop) {
     throw new Error('INSECURE_CONTEXT');
   }
 
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  // 波形表示用の AudioContext は、ボタンを押した直後(await の前)に作る。
+  // 後で作ると、ブラウザ(iPhone など)が「利用者の操作の直後ではない」として止めたままにすることがある
+  closeMonitor();
+  try {
+    monitorCtx = new AudioContext();
+  } catch (err) {
+    console.warn('波形表示用の AudioContext を作れませんでした:', err);
+    monitorCtx = null;
+  }
+
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  } catch (err) {
+    closeMonitor();
+    throw err;
+  }
+
+  // 波形表示（観測だけ。録音データには影響しない）。失敗しても録音は続ける
+  if (monitorCtx) {
+    try {
+      // 待たない（resume が終わらない環境でも、録音の開始を止めない）
+      if (monitorCtx.state !== 'running') monitorCtx.resume().catch(() => {});
+      const source = monitorCtx.createMediaStreamSource(stream);
+      analyser = monitorCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+    } catch (err) {
+      console.warn('波形表示を準備できませんでした:', err);
+      closeMonitor();
+    }
+  }
 
   audioChunks = [];
   pendingBlob = null; // 新しく録音し直すので、読み込み待ちの前の録音は手放す
@@ -56,6 +90,23 @@ export async function start(onTick, onAutoStop) {
       if (onAutoStop) onAutoStop();
     }
   }, MAX_DURATION_SEC * 1000);
+}
+
+/**
+ * 録音中のマイク入力の AnalyserNode。録音していないとき・用意できなかったときは null
+ * @returns {AnalyserNode|null}
+ */
+export function getAnalyser() {
+  return analyser;
+}
+
+/** 波形表示用の AudioContext を閉じる */
+function closeMonitor() {
+  analyser = null;
+  if (monitorCtx) {
+    monitorCtx.close().catch(() => {});
+    monitorCtx = null;
+  }
 }
 
 /**
@@ -95,10 +146,12 @@ export async function decodeRecording() {
 export function stop() {
   return new Promise((resolve, reject) => {
     if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+      closeMonitor();
       reject(new Error('録音が開始されていません'));
       return;
     }
 
+    closeMonitor();
     clearInterval(timerIntervalId);
     clearTimeout(autoStopTimeoutId);
     timerIntervalId = null;

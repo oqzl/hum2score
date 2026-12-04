@@ -175,6 +175,17 @@ export function generateLilypond(notesJson) {
 // WASM コンパイラのシングルトン
 let compilerInstance = null;
 
+/**
+ * 再利用しているコンパイラを捨てる。次の renderSVG で作り直す（描画に失敗したときの再試行用）。
+ * 作り直すと、エンジンの読み込みからやり直しになる。
+ */
+export function resetCompiler() {
+  if (compilerInstance) {
+    try { compilerInstance.dispose(); } catch { /* すでに壊れていても、捨てるだけなので無視する */ }
+  }
+  compilerInstance = null;
+}
+
 export async function renderSVG(lilypondSource, onProgress) {
   if (!compilerInstance) {
     // 初回ロード
@@ -188,7 +199,7 @@ export async function renderSVG(lilypondSource, onProgress) {
       onProgress: ({ loadedBytes, totalBytes }) => {
         if (onProgress && totalBytes) {
           const percent = Math.round((loadedBytes / totalBytes) * 100);
-          onProgress({ stage: 'preloading', message: `初期化中... ${percent}%` });
+          onProgress({ stage: 'preloading', percent, message: `初期化中... ${percent}%` });
         }
       }
     });

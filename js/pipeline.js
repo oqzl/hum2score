@@ -20,9 +20,14 @@ export const BPM_MAX = 240;
 
 /** 画面にそのまま出せる理由つきの失敗（音が検出できない、BPM が範囲外 など） */
 export class ConversionError extends Error {
-  constructor(message) {
+  /**
+   * @param {string} message - 理由（日本語）
+   * @param {string} [code] - 画面の表示言語に合わせて理由を出すための種類（'NO_PITCH' | 'BAD_BPM' | 'NO_NOTES'）
+   */
+  constructor(message, code = null) {
     super(message);
     this.name = 'ConversionError';
+    this.code = code;
   }
 }
 
@@ -49,7 +54,7 @@ export function toNoteList(pitchFrames, refA4, trace = null) {
   const noteList = notesFromFrames(smoothed);
   if (trace) trace.noteList = noteList;
   if (noteList.length === 0) {
-    throw new ConversionError('音の高さを検出できませんでした。無音に近い、短すぎる、または雑音が多い録音かもしれません。');
+    throw new ConversionError('音の高さを検出できませんでした。無音に近い、短すぎる、または雑音が多い録音かもしれません。', 'NO_PITCH');
   }
   return noteList;
 }
@@ -80,7 +85,7 @@ export function buildFromNotesJson(notesJson) {
  */
 export function buildScoreData(noteList, bpm, endSec) {
   if (!isValidBpm(bpm)) {
-    throw new ConversionError(`BPM は ${BPM_MIN}〜${BPM_MAX} の整数で指定してください（受け取った値: ${bpm}）`);
+    throw new ConversionError(`BPM は ${BPM_MIN}〜${BPM_MAX} の整数で指定してください（受け取った値: ${bpm}）`, 'BAD_BPM');
   }
   if (!Number.isFinite(endSec)) {
     throw new Error(`endSec（解析した音声の長さ）は有限の数で指定してください（受け取った値: ${endSec}）`);
@@ -89,7 +94,7 @@ export function buildScoreData(noteList, bpm, endSec) {
   const notesJson = quantize(noteList, bpm, { endSec });
   const quantizeMs = performance.now() - t0;
   if (!notesJson.notes.some(n => n.note !== -1)) {
-    throw new ConversionError('音符を作れませんでした。録音が短すぎるか、音が途切れすぎている可能性があります。');
+    throw new ConversionError('音符を作れませんでした。録音が短すぎるか、音が途切れすぎている可能性があります。', 'NO_NOTES');
   }
   const built = buildFromNotesJson(notesJson);
   return { ...built, timings: { quantizeMs, ...built.timings } };

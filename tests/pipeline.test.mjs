@@ -169,5 +169,12 @@ check('一本道: ピッチ検出の結果(pitchFrames)を変更しない', J(pi
   check('15 秒の録音: 検出から .ly・MIDI までが 20 秒以内(退行の目安)', (t3 - t0) < 20000, `${ms(t3 - t0)}ms`);
 }
 
+// ── ConversionError の種類(画面の表示言語で理由を選ぶため)。メッセージは変えない ──
+{
+  const code = (fn) => { try { fn(); return 'no throw'; } catch (e) { return e instanceof ConversionError ? e.code : `other: ${e.message}`; } };
+  check('ConversionError: 音が検出できない → NO_PITCH', code(() => toNoteList([{ time: 0.05, freq: null }, { time: 0.06, freq: null }], 440)) === 'NO_PITCH');
+  check('ConversionError: BPM 範囲外 → BAD_BPM', code(() => buildScoreData([{ midi: 60, startSec: 0, durSec: 1 }], 10, 1)) === 'BAD_BPM');
+  check('ConversionError: code を渡さなければ null', new ConversionError('x').code === null);
+}
 console.log(failed === 0 ? '\n全テスト合格' : `\n${failed} 件失敗`);
 process.exit(failed === 0 ? 0 : 1);

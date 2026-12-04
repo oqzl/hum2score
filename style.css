@@ -125,6 +125,11 @@ input[type="number"] {
 
 #score-area {
   min-height: 200px;
+  /* LilyPond の SVG は 1 ページ分の高さがあるので、短い曲でも下の「3. 再生とダウンロード」を押し出さないよう上限を設け、中をスクロールさせる。
+     広い画面では、右カラムの中で画面の高さに合わせる(下のメディアクエリ) */
+  max-height: min(40vh, 360px);
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
   background: #fff;
   border: 1px solid #ddd;
   border-radius: 4px;
@@ -217,4 +222,100 @@ input[type="number"] {
   white-space: pre-wrap;
   overflow: auto;
   resize: vertical;
+}
+
+/* 言語切り替え（画面上部） */
+#lang-switch {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: -8px 0 8px 0;
+}
+
+#lang-switch button {
+  padding: 4px 10px;
+  font-size: 13px;
+  background: #fff;
+  color: #555;
+  border: 1px solid #ccc;
+}
+
+#lang-switch button:hover {
+  background: #f0f0f0;
+}
+
+#lang-switch button[aria-pressed="true"] {
+  background: #4CAF50;
+  border-color: #4CAF50;
+  color: #fff;
+}
+
+/* 録音中のマイク入力の波形 */
+#waveform {
+  display: block;
+  width: 100%;
+  height: 80px;
+  margin-top: 12px;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+}
+
+#waveform.is-stopped {
+  opacity: 0.5;
+}
+
+.play-status {
+  display: block;
+  margin: 8px 0 0 0;
+}
+
+/* ───── レイアウト ─────
+   狭い画面(既定): 縦に 1 列。順番は 1. 録音 → 2. 変換 → 楽譜 → 3. 再生とダウンロード → サンプル
+   広い画面(900px 以上): 左に操作(1〜3 とサンプル)、右に楽譜。右はスクロールしても見え続ける(sticky)
+   デバッグは #layout の外にあり、どちらでも最下部に全幅で出る */
+#layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "record"
+    "params"
+    "score"
+    "output"
+    "sample";
+}
+
+#sec-record { grid-area: record; }
+#sec-params { grid-area: params; }
+#sec-score  { grid-area: score; }
+#sec-output { grid-area: output; }
+#sec-sample { grid-area: sample; }
+
+@media (min-width: 900px) {
+  #app {
+    max-width: 1280px;
+  }
+
+  #layout {
+    grid-template-columns: minmax(340px, 5fr) minmax(0, 7fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-areas:
+      "record score"
+      "params score"
+      "output score"
+      "sample score"
+      ".      score";
+    column-gap: 24px;
+  }
+
+  #sec-score {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+  }
+
+  /* 右カラムの楽譜枠は、画面の高さに収まるようにする(見出しと余白の分を引く) */
+  #score-area {
+    max-height: calc(100vh - 120px);
+  }
 }

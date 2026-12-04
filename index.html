@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,72 +8,82 @@
 </head>
 <body>
   <div id="app">
+    <div id="lang-switch" role="group" aria-label="Language" data-i18n-aria="lang.label">
+      <button type="button" id="btn-lang-en" data-lang="en" aria-pressed="true">EN</button>
+      <button type="button" id="btn-lang-ja" data-lang="ja" aria-pressed="false" lang="ja">日本語</button>
+    </div>
     <header>
       <h1>Hum2Score Lite</h1>
-      <p class="subtitle">鼻歌を録音して楽譜に変換します</p>
+      <p class="subtitle" data-i18n="app.subtitle">Record a hummed melody and turn it into a draft score</p>
     </header>
 
-    <section id="sec-record">
-      <h2 class="section-heading">1. 録音する</h2>
-      <button id="btn-record">録音を開始</button>
-      <span id="record-status" class="status-text" hidden></span>
-      <button id="btn-stop" hidden>停止</button>
-      <div id="playback-row" hidden>
-        <button id="btn-play-recording">録音を再生</button>
-      </div>
-      <div id="mic-error" class="error-box" hidden></div>
-      <div id="record-error" class="error-box" hidden>
-        <p id="record-error-message"></p>
-        <button id="btn-retry-decode" hidden>録音をもう一度読み込む</button>
-      </div>
-    </section>
+    <!-- 広い画面: 左に操作(1〜3)、右に楽譜(固定)。狭い画面: 縦に 1 列 -->
+    <main id="layout">
+      <section id="sec-record">
+        <h2 class="section-heading" data-i18n="h.record">1. Record</h2>
+        <button id="btn-record" data-i18n="btn.record">Start recording</button>
+        <span id="record-status" class="status-text" hidden></span>
+        <button id="btn-stop" hidden data-i18n="btn.stop">Stop</button>
+        <canvas id="waveform" width="600" height="80" hidden aria-label="Microphone input waveform" data-i18n-aria="aria.waveform"></canvas>
+        <div id="playback-row" hidden>
+          <button id="btn-play-recording" data-i18n="btn.playRecording">Play recording</button>
+        </div>
+        <div id="mic-error" class="error-box" hidden></div>
+        <div id="record-error" class="error-box" hidden>
+          <p id="record-error-message"></p>
+          <button id="btn-retry-decode" hidden data-i18n="btn.retryDecode">Load the recording again</button>
+        </div>
+      </section>
 
-    <section id="sec-params">
-      <h2 class="section-heading">2. 楽譜にする</h2>
-      <div class="param-row">
-        <label for="a4-input">基準ピッチ A4（Hz）</label>
-        <input id="a4-input" type="number" value="440" min="415" max="450" step="1">
-      </div>
-      <div class="param-row">
-        <label for="bpm-input">BPM</label>
-        <input id="bpm-input" type="number" value="120" min="40" max="240" step="1" inputmode="numeric">
-        <button id="btn-convert" disabled>楽譜にする</button>
-        <span id="convert-status" class="status-text">まだ録音がありません</span>
-      </div>
-      <p id="pitch-summary" class="pitch-summary" hidden></p>
-    </section>
+      <section id="sec-params">
+        <h2 class="section-heading" data-i18n="h.params">2. Convert</h2>
+        <div class="param-row">
+          <label for="a4-input" data-i18n="label.a4">Reference pitch A4 (Hz)</label>
+          <input id="a4-input" type="number" value="440" min="415" max="450" step="1">
+        </div>
+        <div class="param-row">
+          <label for="bpm-input" data-i18n="label.bpm">BPM</label>
+          <input id="bpm-input" type="number" value="120" min="40" max="240" step="1" inputmode="numeric">
+          <button id="btn-convert" disabled data-i18n="btn.convert">Make score</button>
+          <span id="convert-status" class="status-text">No recording yet</span>
+        </div>
+        <p id="pitch-summary" class="pitch-summary" hidden></p>
+      </section>
 
-    <section id="sec-score">
-      <h2 class="section-heading">3. 楽譜</h2>
-      <div id="score-area">
-        <p class="placeholder">ここに楽譜が表示されます</p>
-      </div>
-    </section>
+      <section id="sec-score" aria-labelledby="h-score">
+        <h2 class="section-heading" id="h-score" data-i18n="h.score">Score</h2>
+        <div id="score-area">
+          <p class="placeholder" data-i18n="score.placeholder">The score will appear here</p>
+        </div>
+      </section>
 
-    <section id="sec-output">
-      <h2 class="section-heading">4. 再生とダウンロード</h2>
-      <button id="btn-play-score" disabled>再生</button>
-      <button id="btn-dl-ly" disabled>.ly をダウンロード</button>
-      <button id="btn-dl-midi" disabled>MIDI をダウンロード</button>
-      <div id="player-container" hidden style="margin-top: 16px;">
-        <midi-player id="midi-player" sound-font="https://storage.googleapis.com/magentadata/js/soundfonts/sgm_plus"></midi-player>
-      </div>
-    </section>
+      <section id="sec-output">
+        <h2 class="section-heading" data-i18n="h.output">3. Play &amp; Download</h2>
+        <button id="btn-play-score" disabled data-i18n="btn.play">Play</button>
+        <button id="btn-dl-ly" disabled data-i18n="btn.dlLy">Download .ly</button>
+        <button id="btn-dl-midi" disabled data-i18n="btn.dlMidi">Download MIDI</button>
+        <p id="play-status" class="status-text play-status" hidden></p>
+        <div id="player-container" hidden style="margin-top: 16px;">
+          <midi-player id="midi-player" sound-font="https://storage.googleapis.com/magentadata/js/soundfonts/sgm_plus"></midi-player>
+        </div>
+      </section>
 
-    <section id="sec-sample">
-      <button id="btn-sample">サンプル旋律（かえるのうた）で試す</button>
-    </section>
+      <section id="sec-sample">
+        <button id="btn-sample" data-i18n="btn.sample">Try the sample melody (Kaeru no Uta)</button>
+      </section>
+
+    </main>
 
     <section id="sec-debug">
       <details id="debug-panel">
-        <summary>デバッグ</summary>
+        <summary data-i18n="debug.summary">Debug</summary>
         <div class="debug-actions">
-          <button id="btn-debug-copy">コピー</button>
-          <button id="btn-debug-rebuild" disabled>再変換してデバッグ更新</button>
-          <button id="btn-debug-wav" disabled>録音をダウンロード（WAV）</button>
+          <button id="btn-debug-copy" data-i18n="debug.copy">Copy</button>
+          <button id="btn-debug-rebuild" disabled data-i18n="debug.rebuild">Re-convert and refresh</button>
+          <button id="btn-debug-wav" disabled data-i18n="debug.wav">Download recording (WAV)</button>
           <span id="debug-status" class="status-text"></span>
         </div>
-        <textarea id="debug-text" readonly spellcheck="false" aria-label="デバッグ情報（コピーして報告に貼れます）"></textarea>
+        <textarea id="debug-text" readonly spellcheck="false" aria-label="Debug information (copy it into a report)" data-i18n-aria="aria.debugText"></textarea>
       </details>
     </section>
   </div>

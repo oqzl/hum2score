@@ -277,6 +277,12 @@ export function buildDebugReport(s) {
   }
   if (c && c.ly) {
     L.push('--- LilyPond のログ ---');
+    const f1 = c.renderFirstFailure;
+    if (f1) {
+      L.push(`1 回目の描画は失敗(${Math.round(f1.elapsedMs)} ms)。コンパイラを作り直して再試行した${c.renderError ? 'が、再試行も失敗' : '結果、成功'}`);
+      L.push('--- 1 回目の例外のメッセージ全文 ---', f1.message);
+      if (f1.stack) L.push('--- 1 回目の例外のスタック ---', f1.stack);
+    }
     if (c.renderError) L.push(`描画エラー: ${c.renderError}`);
     const f = c.renderFailure;
     if (f) {

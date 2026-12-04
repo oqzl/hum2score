@@ -16,6 +16,7 @@ import * as lilypond from './lilypond.js';
 import * as player from './player.js';
 import * as pipeline from './pipeline.js';
 import * as debugView from './debug.js';
+import * as i18n from './i18n.js';
 
 // サンプル旋律データ（かえるのうた7音）。notes.json 形式：{ bpm, notes: [{ note, start_u, dur_u }] }
 // note: MIDI ノート番号（休符は -1）、start_u/dur_u: 16分音符単位。BPM は画面の入力を使う
@@ -48,7 +49,7 @@ let analysisId = 0;         // 古い解析結果が、新しい録音を上書�
 const debug = { analysisCount: 0, convertCount: 0, timings: {} };
 
 // デバッグ表示(観測だけ。変換の結果には影響しない)のために、変換で実際に使われた中間の値を持つ
-let lastConvert = null;     // 最後の変換 { source, ok, error, a4, bpm, endSec, smoothedFrames, noteList, notesJson, ly, logs, renderError }
+let lastConvert = null;     // 最後の変換 { source, ok, error, a4, bpm, endSec, smoothedFrames, noteList, notesJson, ly, logs, renderError, renderFailure, renderFirstFailure }
 let recordingStats = null;  // 録音の長さ・サンプルレート・音量
 let analysisStats = null;   // 解析用(22050Hz モノラル)の音量と、解析にかかった時間
 
@@ -56,6 +57,7 @@ let analysisStats = null;   // 解析用(22050Hz モノラル)の音量と、解
 const btnRecord = document.getElementById('btn-record');
 const btnStop = document.getElementById('btn-stop');
 const recordStatus = document.getElementById('record-status');
+const waveform = document.getElementById('waveform');
 const btnPlayRecording = document.getElementById('btn-play-recording');
 const playbackRow = document.getElementById('playback-row');
 const micError = document.getElementById('mic-error');
@@ -67,6 +69,7 @@ const btnConvert = document.getElementById('btn-convert');
 const convertStatus = document.getElementById('convert-status');
 const scoreArea = document.getElementById('score-area');
 const btnPlayScore = document.getElementById('btn-play-score');
+const playStatus = document.getElementById('play-status');
 const btnDlLy = document.getElementById('btn-dl-ly');
 const btnDlMidi = document.getElementById('btn-dl-midi');
 const btnSample = document.getElementById('btn-sample');
@@ -78,33 +81,50 @@ const debugCopy = document.getElementById('btn-debug-copy');
 const debugRebuild = document.getElementById('btn-debug-rebuild');
 const debugWav = document.getElementById('btn-debug-wav');
 const debugStatus = document.getElementById('debug-status');
+const langButtons = [...document.querySelectorAll('#lang-switch [data-lang]')];
 
 const A4_MIN = 415;
 const A4_MAX = 450;
 
 const nextFrame = () => new Promise(r => setTimeout(r, 0)); // 状態表示を先に描画させる
 
+// ───────────────────────── 表示言語 ─────────────────────────
+// 既定は英語。選択は localStorage に保存する。楽譜の内容・ファイル名・デバッグの報告本文は変えない
+
+function updateLangButtons(lang) {
+  for (const b of langButtons) b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
+}
+i18n.onChange(updateLangButtons);
+i18n.bindStatic();
+i18n.setLang(i18n.loadLang(), { save: false });
+for (const b of langButtons) b.addEventListener('click', () => i18n.setLang(b.dataset.lang));
+
 // ───────────────────────── 画面の表示 ─────────────────────────
 
 /** 「楽譜にする」の横の状態表示。実際の状態だけを書く */
-function setConvertStatus(text, isError = false) {
-  convertStatus.textContent = text;
+function setConvertStatus(key, params = {}, isError = false) {
+  i18n.bind(convertStatus, key, params);
   convertStatus.classList.toggle('is-error', isError);
+}
+
+/** 画面に出すエラー: 「エラー: 理由」の 1 行。reason は { key, params } */
+function setConvertError(reason) {
+  setConvertStatus('err.prefix', { reason }, true);
 }
 
 /** 変換の途中ではないときの状態表示（実際の状態から作る） */
 function idleStatus() {
-  if (score) return '完了';
-  if (analyzing) return '録音を解析しています…';
-  if (pitchFrames) return '「楽譜にする」を押してください';
-  return 'まだ録音がありません';
+  if (score) return 'status.done';
+  if (analyzing) return 'status.analyzing';
+  if (pitchFrames) return 'status.pressConvert';
+  return 'status.noRecording';
 }
 
 /** 楽譜の表示エリアを、案内（または失敗）の文言にする */
-function showScorePlaceholder(text, isError = false) {
+function showScorePlaceholder(key, isError = false) {
   const p = document.createElement('p');
   p.className = 'placeholder' + (isError ? ' is-error' : '');
-  p.textContent = text;
+  i18n.bind(p, key);
   scoreArea.replaceChildren(p);
 }
 
@@ -127,14 +147,15 @@ function setConverting(value) {
 }
 
 /** 楽譜とその元データを破棄して、案内の表示に戻す。進行中の変換の結果も捨てる */
-function resetScore(placeholderText = 'ここに楽譜が表示されます') {
+function resetScore() {
   convertSeq++;
   lastConvert = null;
   score = null;
   activeSource = null;
   converting = false;
   setScoreButtons(false);
-  showScorePlaceholder(placeholderText);
+  setPlayStatus(null);
+  showScorePlaceholder('score.placeholder');
   updateConvertButton();
 }
 
@@ -154,11 +175,12 @@ function readBpm() {
   const v = Number(s);
   return pipeline.isValidBpm(v) ? v : null;
 }
-const bpmMessage = () => `BPM は ${pipeline.BPM_MIN}〜${pipeline.BPM_MAX} の整数で入力してください。`;
+const A4_REASON = { key: 'err.a4', params: { min: A4_MIN, max: A4_MAX } };
+const BPM_REASON = { key: 'err.bpm', params: { min: pipeline.BPM_MIN, max: pipeline.BPM_MAX } };
 
 // 基準ピッチ欄の表示
-function showPitchSummary(message, isError = false) {
-  pitchSummary.textContent = message;
+function showPitchSummary(key, params = {}, isError = false) {
+  i18n.bind(pitchSummary, key, params);
   pitchSummary.classList.toggle('is-error', isError);
   pitchSummary.hidden = false;
 }
@@ -167,12 +189,12 @@ function showPitchSummary(message, isError = false) {
 function refreshNoteNames() {
   const a4 = readReferenceA4();
   if (a4 === null) {
-    showPitchSummary(`基準ピッチは ${A4_MIN}〜${A4_MAX} Hz の整数で入力してください。`, true);
+    showPitchSummary(A4_REASON.key, A4_REASON.params, true);
     return;
   }
   const voiced = pitch.framesToNotes(pitchFrames, a4).filter(n => n.midi !== null);
   if (voiced.length === 0) {
-    showPitchSummary('録音から音の高さを検出できませんでした。', true);
+    showPitchSummary('pitch.none', {}, true);
     return;
   }
   // いちばん多く出た音を代表にする
@@ -182,15 +204,15 @@ function refreshNoteNames() {
   const same = voiced.filter(n => n.midi === topMidi);
   const cents = Math.round(same.reduce((s, n) => s + n.cents, 0) / same.length);
   const sign = cents > 0 ? '+' : '';
-  showPitchSummary(`基準 A4 = ${a4}Hz で判定: いちばん多い音は ${same[0].name}（${sign}${cents}セント）`);
+  showPitchSummary('pitch.summary', { a4, name: same[0].name, cents: `${sign}${cents}` });
 }
 
 // 録音を解析して結果を保持する（録音ごとに 1 回）。終わったら「楽譜にする」を押せるようにする
 async function analyzeRecording() {
   const myId = ++analysisId;
   analyzing = true;
-  setConvertStatus('録音を解析しています…');
-  showPitchSummary('録音を解析中...');
+  setConvertStatus('status.analyzing');
+  showPitchSummary('pitch.analyzing');
   updateConvertButton();
   try {
     await nextFrame();
@@ -217,58 +239,88 @@ async function analyzeRecording() {
     renderDebug();
   } catch (err) {
     if (myId !== analysisId) return;
-    console.error('解析エラー:', err);
+    console.error('解析エラー:', err); // 詳しい理由はコンソールに残す。画面は 1 行
     pitchFrames = null;
     analyzing = false;
     updateConvertButton();
-    showPitchSummary('録音の解析に失敗しました: ' + err.message, true);
-    setConvertStatus(`エラー: 録音の解析に失敗しました（${err.message}）。録音し直してください。`, true);
+    showPitchSummary('pitch.failed', {}, true);
+    setConvertError({ key: 'err.analyze' });
     renderDebug();
   }
 }
 
 // ───────────────────────── 変換と表示 ─────────────────────────
 
+/** 変換の失敗を、画面に出す理由（{ key, params }）にする。想定外の例外の中身は画面に出さない */
+function conversionReason(err) {
+  if (err instanceof pipeline.ConversionError) {
+    if (err.code === 'NO_PITCH') return { key: 'err.noPitch' };
+    if (err.code === 'NO_NOTES') return { key: 'err.noNotes' };
+    if (err.code === 'BAD_BPM') return BPM_REASON;
+  }
+  return { key: 'err.convert' };
+}
+
 /** 変換の失敗を画面に出す。録音は捨てない。再試行できる状態（ボタンが押せる）に戻す */
 function showConvertFailure(err, keepsRecording) {
   console.error('変換エラー:', err);
-  const reason = err instanceof pipeline.ConversionError
-    ? err.message
-    : `変換中に問題が起きました（${String(err && err.message ? err.message : err).split('\n')[0]}）`;
+  const reason = conversionReason(err);
   score = null;
   setScoreButtons(false);
-  showScorePlaceholder('楽譜を作れませんでした', true);
-  setConvertStatus(`エラー: ${reason}${keepsRecording ? ' 録音は残してあります。' : ''}`, true);
-  if (lastConvert) { lastConvert.ok = false; lastConvert.error = reason; } // デバッグ表示のための観測
+  showScorePlaceholder('score.convertFailed', true);
+  setConvertError(keepsRecording ? { key: 'err.keptRecording', params: { reason } } : reason);
+  // デバッグには、例外のメッセージをそのまま残す
+  if (lastConvert) { lastConvert.ok = false; lastConvert.error = String(err && err.message ? err.message : err); }
   renderDebug();
+}
+
+/** 描画の進み具合 → 状態表示のキー */
+function renderProgressStatus(p) {
+  if (p.stage === 'loading') return ['status.loadingEngine', {}];
+  if (p.stage === 'preloading') return Number.isFinite(p.percent) ? ['status.initEngine', { percent: p.percent }] : ['status.initEngineNoPercent', {}];
+  return ['status.rendering', {}];
 }
 
 /**
  * 作った .ly と MIDI を保持して、楽譜(SVG)を描画して表示する。
  * .ly と MIDI は描画の前にできているので、描画に失敗してもダウンロードは使える（部分的な無効化で全体を守る）。
+ * 描画に失敗したら、コンパイラを作り直して 1 回だけやり直す（iPhone などで WASM の状態が壊れる場合の対策）。
  * 古い変換の結果(seq が古い)は捨てる。
  */
 async function showScore(data, source, seq) {
   score = { source, notesJson: data.notesJson, ly: data.ly, midiBytes: data.midiBytes, svg: null };
   setScoreButtons(true);
   const t0 = performance.now();
+  const onProgress = (p) => {
+    if (seq === convertSeq) setConvertStatus(...renderProgressStatus(p));
+  };
+  const render = () => lilypond.renderSVG(data.ly, onProgress);
   try {
-    setConvertStatus('楽譜を描画しています…');
-    const { svg, logs } = await lilypond.renderSVG(data.ly, (p) => {
-      if (seq === convertSeq) setConvertStatus(p.message || '楽譜を描画しています…');
-    });
+    setConvertStatus('status.rendering');
+    let result;
+    try {
+      result = await render();
+    } catch (firstErr) {
+      if (seq !== convertSeq) return;
+      console.error('描画エラー(1 回目。コンパイラを作り直して再試行します):', firstErr);
+      if (lastConvert) lastConvert.renderFirstFailure = debugView.describeRenderFailure(firstErr, data.ly, performance.now() - t0); // デバッグ表示のための観測
+      setConvertStatus('status.renderRetry');
+      lilypond.resetCompiler();
+      result = await render();
+    }
     if (seq !== convertSeq) return;
-    if (lastConvert) lastConvert.logs = logs; // デバッグ表示のための観測
-    score.svg = svg;
-    scoreArea.innerHTML = svg;
-    setConvertStatus('完了');
+    if (lastConvert) lastConvert.logs = result.logs; // デバッグ表示のための観測
+    score.svg = result.svg;
+    scoreArea.innerHTML = result.svg;
+    scoreArea.scrollTop = 0;
+    setConvertStatus('status.done');
   } catch (err) {
     if (seq !== convertSeq) return;
-    console.error('描画エラー:', err);
-    showScorePlaceholder('楽譜を描画できませんでした', true);
-    // 理由は 1 行目だけを出す(読み込みの失敗などは、メッセージにスタックトレースが続く)
+    console.error('描画エラー(再試行も失敗):', err);
+    showScorePlaceholder('score.renderFailed', true);
+    // 画面には 1 行だけ。例外の全文(WASM のスタックなど)はコンソールとデバッグに残す
+    setConvertError({ key: 'err.render' });
     const reason = String(err && err.message ? err.message : err).split('\n')[0];
-    setConvertStatus(`エラー: 楽譜の描画に失敗しました（${reason}）。.ly と MIDI のダウンロードは使えます。`, true);
     if (lastConvert) { lastConvert.renderError = reason; lastConvert.renderFailure = debugView.describeRenderFailure(err, data.ly, performance.now() - t0); lastConvert.logs = err && err.logs ? err.logs : null; } // デバッグ表示のための観測
   }
   debug.timings.renderMs = performance.now() - t0;
@@ -280,12 +332,12 @@ async function convertFromRecording() {
   if (!pitchFrames) return;
   const a4 = readReferenceA4();
   if (a4 === null) {
-    setConvertStatus(`基準ピッチは ${A4_MIN}〜${A4_MAX} Hz の整数で入力してください。`, true);
+    setConvertStatus(A4_REASON.key, A4_REASON.params, true);
     return;
   }
   const bpm = readBpm();
   if (bpm === null) {
-    setConvertStatus(bpmMessage(), true);
+    setConvertStatus(BPM_REASON.key, BPM_REASON.params, true);
     return;
   }
 
@@ -295,7 +347,7 @@ async function convertFromRecording() {
   const conv = lastConvert = { source: 'recording', ok: null, a4, bpm, endSec: analyzedSec, smoothedFrames: null, noteList: null, notesJson: null, ly: null, logs: null, renderError: null };
   setConverting(true);
   setScoreButtons(false);
-  setConvertStatus('楽譜を作っています…');
+  setConvertStatus('status.making');
   const t0 = performance.now();
   try {
     await nextFrame();
@@ -340,7 +392,7 @@ async function convertFromRecording() {
 async function showSample() {
   const bpm = readBpm();
   if (bpm === null) {
-    setConvertStatus(bpmMessage(), true);
+    setConvertStatus(BPM_REASON.key, BPM_REASON.params, true);
     return;
   }
   const seq = ++convertSeq;
@@ -349,7 +401,7 @@ async function showSample() {
   btnSample.disabled = true;
   setConverting(true);
   setScoreButtons(false);
-  setConvertStatus('サンプル旋律を処理しています…');
+  setConvertStatus('status.sample');
   try {
     await nextFrame();
     if (seq !== convertSeq) return;
@@ -369,12 +421,13 @@ async function showSample() {
 
 btnConvert.addEventListener('click', convertFromRecording);
 btnSample.addEventListener('click', showSample);
+setConvertStatus(idleStatus()); // 初期表示も、言語の切り替えで書き直せるように bind する
 
 // BPM の変更: 保持している音符列から再量子化して、表示を更新する（録音は再解析しない）
 bpmInput.addEventListener('change', () => {
   renderDebug();
   if (readBpm() === null) {
-    setConvertStatus(bpmMessage(), true);
+    setConvertStatus(BPM_REASON.key, BPM_REASON.params, true);
     return;
   }
   if (activeSource === 'recording') convertFromRecording();
@@ -386,26 +439,55 @@ bpmInput.addEventListener('change', () => {
 a4Input.addEventListener('change', () => {
   renderDebug();
   if (readReferenceA4() === null) {
-    showPitchSummary(`基準ピッチは ${A4_MIN}〜${A4_MAX} Hz の整数で入力してください。`, true);
+    showPitchSummary(A4_REASON.key, A4_REASON.params, true);
     return;
   }
   if (pitchFrames) {
     refreshNoteNames();
     if (activeSource === 'recording') convertFromRecording(); // 表示中の楽譜も換算し直す
   } else {
-    showPitchSummary(`基準ピッチを ${a4Input.value}Hz に設定しました。録音すると、この値を基準に音名を判定します。`);
+    showPitchSummary('pitch.a4Set', { a4: a4Input.value });
   }
 });
 
 // ───────────────────────── 再生とダウンロード ─────────────────────────
 
-btnPlayScore.addEventListener('click', () => {
+/** 再生の状態（再生ボタンの下の 1 行）。key が null なら消す */
+function setPlayStatus(key, isError = false) {
+  if (key === null) {
+    i18n.bind(playStatus, null);
+    playStatus.hidden = true;
+    return;
+  }
+  i18n.bind(playStatus, key);
+  playStatus.classList.toggle('is-error', isError);
+  playStatus.hidden = false;
+}
+
+const PLAY_ERROR_KEYS = {
+  NO_LIBRARY: 'play.errNoLibrary',
+  LOAD_FAILED: 'play.errLoad',
+  TIMEOUT: 'play.errTimeout',
+  BLOCKED: 'play.errBlocked',
+};
+
+let playSeq = 0; // 古い再生の結果が、新しい再生の表示を上書きしないための番号
+
+// 「再生」: プレイヤーを表示し、読み込みを待ってそのまま再生を始める。始まらなければ理由を 1 行出す
+btnPlayScore.addEventListener('click', async () => {
   if (!score) return;
+  player.unlockAudio(); // await より前（ボタンを押したその場）で音声を使えるようにする
+  const mySeq = ++playSeq;
+  setPlayStatus('play.loading');
   try {
-    player.playMidi(score.midiBytes);
+    await player.playMidi(score.midiBytes, {
+      onStop: () => { if (mySeq === playSeq) setPlayStatus(null); },
+    });
+    if (mySeq === playSeq) setPlayStatus('play.playing');
   } catch (err) {
+    if (mySeq !== playSeq) return;
     console.error('再生エラー:', err);
-    setConvertStatus(`エラー: 再生できませんでした（${err.message}）`, true);
+    setPlayStatus(PLAY_ERROR_KEYS[err && err.code] ?? 'play.errOther', true);
   }
 });
 
@@ -426,7 +508,7 @@ function download(label, data, filename, type) {
     downloadFile(data, filename, type);
   } catch (err) {
     console.error(`${label} のダウンロードエラー:`, err);
-    setConvertStatus(`エラー: ${label} をダウンロードできませんでした（${err.message}）`, true);
+    setConvertError({ key: 'err.download', params: { label } });
   }
 }
 
@@ -437,16 +519,77 @@ btnDlMidi.addEventListener('click', () => {
   if (score) download('MIDI', score.midiBytes, 'hum2score.mid', 'audio/midi');
 });
 
+// ───────────────────────── 録音中の波形 ─────────────────────────
+// マイク入力を AnalyserNode で見て、波形を描く。録音できているか(無音なら平坦)を一目で分かるようにする。
+// 観測だけで、録音データには影響しない。録音を止めたら描画も止める（最後の波形を薄く残す）
+
+const wave = { rafId: null, running: false, frames: 0, peak: 0, buf: null };
+
+function drawWaveform() {
+  const analyser = recorder.getAnalyser();
+  if (!analyser) { stopWaveform(); return; }
+  if (!wave.buf || wave.buf.length !== analyser.fftSize) wave.buf = new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(wave.buf);
+
+  // 表示の大きさに合わせて、画素数をそろえる（にじまないように）
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(waveform.clientWidth * dpr));
+  const h = Math.max(1, Math.round(waveform.clientHeight * dpr));
+  if (waveform.width !== w || waveform.height !== h) { waveform.width = w; waveform.height = h; }
+
+  const g = waveform.getContext('2d');
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = '#ddd';
+  g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+  let peak = 0;
+  g.strokeStyle = '#2e7d32';
+  g.lineWidth = Math.max(1, 1.5 * dpr);
+  g.beginPath();
+  const n = wave.buf.length;
+  for (let i = 0; i < n; i++) {
+    const v = wave.buf[i];
+    if (Math.abs(v) > peak) peak = Math.abs(v);
+    const x = (i / (n - 1)) * w;
+    const y = h / 2 - v * (h / 2) * 0.95;
+    if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+  g.stroke();
+  wave.peak = peak;
+  wave.frames++;
+  wave.rafId = requestAnimationFrame(drawWaveform);
+}
+
+function startWaveform() {
+  stopWaveform();
+  if (!recorder.getAnalyser()) { waveform.hidden = true; return; } // 用意できなければ出さない（偽の波形は描かない）
+  waveform.hidden = false;
+  waveform.classList.remove('is-stopped');
+  wave.running = true;
+  wave.frames = 0;
+  wave.rafId = requestAnimationFrame(drawWaveform);
+}
+
+function stopWaveform() {
+  if (wave.rafId !== null) cancelAnimationFrame(wave.rafId);
+  wave.rafId = null;
+  wave.running = false;
+  waveform.classList.add('is-stopped');
+}
+
 // ───────────────────────── 録音 ─────────────────────────
 
 // エラー表示ヘルパー
-function showMicError(message, showSampleGuide = false) {
-  micError.innerHTML = message;
+function showMicError(key, showSampleGuide = false) {
+  const p = document.createElement('p');
+  p.style.margin = '0';
+  i18n.bind(p, key);
+  micError.replaceChildren(p);
   if (showSampleGuide) {
     const guide = document.createElement('p');
-    guide.style.marginTop = '8px';
+    guide.style.margin = '8px 0 0 0';
     guide.style.fontSize = '14px';
-    guide.textContent = '→ 画面下部の「サンプル旋律（かえるのうた）で試す」ボタンで機能を確認できます。';
+    i18n.bind(guide, 'mic.sampleGuide');
     micError.appendChild(guide);
   }
   micError.hidden = false;
@@ -459,7 +602,7 @@ btnRecord.addEventListener('click', async () => {
     btnRecord.hidden = true;
     btnStop.hidden = false;
     recordStatus.hidden = false;
-    recordStatus.textContent = '録音中... 0秒';
+    i18n.bind(recordStatus, 'record.elapsed', { sec: 0 });
     micError.hidden = true;
     recordError.hidden = true;
     playbackRow.hidden = true;
@@ -474,20 +617,23 @@ btnRecord.addEventListener('click', async () => {
     pitchSummary.hidden = true;
     resetScore();
     renderDebug();
-    setConvertStatus('録音中です');
+    setConvertStatus('status.recording');
 
     await recorder.start(
       ({ elapsed }) => {
-        recordStatus.textContent = `録音中... ${elapsed}秒`;
+        i18n.bind(recordStatus, 'record.elapsed', { sec: elapsed });
       },
       () => {
         // 15秒自動停止
-        recordStatus.textContent = '最大録音時間に達しました。停止しています...';
+        i18n.bind(recordStatus, 'record.maxReached');
         finishRecording();
       }
     );
+    startWaveform();
   } catch (err) {
     console.error('録音エラー:', err);
+    stopWaveform();
+    waveform.hidden = true;
     btnRecord.disabled = false;
     btnRecord.hidden = false;
     btnStop.hidden = true;
@@ -495,31 +641,13 @@ btnRecord.addEventListener('click', async () => {
     setConvertStatus(idleStatus());
 
     if (err.message === 'INSECURE_CONTEXT') {
-      showMicError(
-        'マイクは https または localhost で開いたときだけ使えます。',
-        true
-      );
-    } else if (
-      err.name === 'NotAllowedError' ||
-      err.name === 'PermissionDeniedError'
-    ) {
-      showMicError(
-        'マイクの使用が許可されませんでした。ブラウザの設定で許可するか、サンプル旋律をお試しください。',
-        true
-      );
-    } else if (
-      err.name === 'NotFoundError' ||
-      err.name === 'DevicesNotFoundError'
-    ) {
-      showMicError(
-        'マイクが見つかりませんでした。接続を確認するか、サンプル旋律をお試しください。',
-        true
-      );
+      showMicError('mic.insecure', true);
+    } else if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+      showMicError('mic.denied', true);
+    } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+      showMicError('mic.notFound', true);
     } else {
-      showMicError(
-        `マイクへのアクセスに失敗しました: ${err.message}`,
-        true
-      );
+      showMicError('mic.failed', true); // 詳しい理由はコンソールに残す
     }
   }
 });
@@ -527,7 +655,8 @@ btnRecord.addEventListener('click', async () => {
 // 録音停止（停止ボタンと 15 秒の自動停止で共通）。失敗しても画面を固めず、理由を表示する。
 async function finishRecording() {
   btnStop.disabled = true;
-  recordStatus.textContent = '停止中...';
+  stopWaveform();
+  i18n.bind(recordStatus, 'record.stopping');
   recordError.hidden = true;
   try {
     recordedAudio = await recorder.stop();
@@ -551,15 +680,11 @@ function onRecordingFailed(err) {
   btnRetryDecode.disabled = false;
   playbackRow.hidden = true;
 
-  const reason = err && err.name === 'EncodingError'
-    ? 'この録音データを音声として読み込めませんでした。'
-    : (err && err.message) || '原因は分かりません。';
+  const reason = { key: err && err.name === 'EncodingError' ? 'record.reasonDecode' : 'record.reasonOther' };
   const canRetry = recorder.hasPendingRecording();
 
-  recordStatus.textContent = '録音の読み込みに失敗しました';
-  recordErrorMessage.textContent = canRetry
-    ? `${reason} 録音データは残してあります。「録音をもう一度読み込む」を押すか、録音し直してください。`
-    : `${reason} もう一度録音してください。`;
+  i18n.bind(recordStatus, 'record.loadFailed');
+  i18n.bind(recordErrorMessage, canRetry ? 'record.retryHint' : 'record.againHint', { reason });
   btnRetryDecode.hidden = !canRetry;
   recordError.hidden = false;
   setConvertStatus(idleStatus());
@@ -568,7 +693,7 @@ function onRecordingFailed(err) {
 // 失敗した録音データを読み直す（録音し直さない）
 btnRetryDecode.addEventListener('click', async () => {
   btnRetryDecode.disabled = true;
-  recordStatus.textContent = '録音を読み込み中...';
+  i18n.bind(recordStatus, 'record.loading');
   recordError.hidden = true;
   try {
     recordedAudio = await recorder.decodeRecording();
@@ -585,7 +710,7 @@ function onRecordingComplete() {
   btnStop.disabled = false;  // 次回録音のために戻す
   btnStop.hidden = true;
   recordError.hidden = true;
-  recordStatus.textContent = `録音完了（${recordedAudio.duration.toFixed(1)}秒）`;
+  i18n.bind(recordStatus, 'record.done', { sec: recordedAudio.duration.toFixed(1) });
   playbackRow.hidden = false;
   console.log('録音完了:', recordedAudio.duration, '秒', recordedAudio.sampleRate, 'Hz');
 
@@ -601,12 +726,12 @@ btnPlayRecording.addEventListener('click', async () => {
   if (!recordedAudio) return;
   try {
     btnPlayRecording.disabled = true;
-    btnPlayRecording.textContent = '再生中...';
+    i18n.bind(btnPlayRecording, 'btn.playingRecording');
     await recorder.playBack(recordedAudio);
-    btnPlayRecording.textContent = '録音を再生';
   } catch (err) {
     console.error('再生エラー:', err);
   } finally {
+    i18n.bind(btnPlayRecording, 'btn.playRecording');
     btnPlayRecording.disabled = false;
   }
 });
@@ -614,6 +739,7 @@ btnPlayRecording.addEventListener('click', async () => {
 // ───────────────────────── デバッグ表示 ─────────────────────────
 // 「デバッグ」を開いたときだけ、変換のフェーズごとの中間の値をテキストにして出す。
 // 観測だけで、変換には影響しない。ここで例外が起きても、変換の流れを止めない。
+// 報告の本文は、そのまま報告に貼るためのもので、表示言語に関係なく日本語のまま
 
 function buildDebugSnapshot() {
   return {
@@ -633,7 +759,7 @@ function renderDebug() {
     debugText.value = debugView.buildDebugReport(buildDebugSnapshot());
   } catch (err) {
     console.error('デバッグ表示エラー:', err);
-    debugText.value = `デバッグ表示を作れませんでした: ${err.message}`;
+    debugText.value = i18n.t('debug.reportFailed', { reason: err.message });
   }
 }
 
@@ -656,10 +782,10 @@ async function copyDebugText() {
       debugText.select();
       if (!document.execCommand('copy')) throw new Error('copy コマンドが使えません');
     }
-    debugStatus.textContent = 'コピーしました';
+    i18n.bind(debugStatus, 'debug.copied');
   } catch (err) {
     console.error('コピーエラー:', err);
-    debugStatus.textContent = 'コピーできませんでした。テキスト欄を長押しして、全選択してコピーしてください';
+    i18n.bind(debugStatus, 'debug.copyFailed');
   }
 }
 debugCopy.addEventListener('click', copyDebugText);
@@ -668,21 +794,22 @@ debugCopy.addEventListener('click', copyDebugText);
 async function rebuildForDebug() {
   if (!recordedAudio) return;
   debugRebuild.disabled = true;
-  debugStatus.textContent = '再変換しています…';
+  i18n.bind(debugStatus, 'debug.rebuilding');
   try {
     noteListCache = null; // 平滑化・音符化も作り直す
     await analyzeRecording();
     if (pitchFrames) await convertFromRecording();
-    debugStatus.textContent = '更新しました';
+    i18n.bind(debugStatus, 'debug.updated');
   } catch (err) {
     console.error('再変換エラー:', err);
-    debugStatus.textContent = `再変換できませんでした（${err.message}）`;
+    i18n.bind(debugStatus, 'debug.rebuildFailed');
   } finally {
     updateDebugControls();
     renderDebug();
   }
 }
 debugRebuild.addEventListener('click', rebuildForDebug);
+
 /** 保持している録音を WAV(16bit PCM、録音時のサンプルレート)で保存する。実音声を分析に回すためのもの */
 function downloadRecordingWav() {
   if (!recordedAudio) return;
@@ -692,10 +819,10 @@ function downloadRecordingWav() {
     const wav = debugView.encodeWav(channels, recordedAudio.sampleRate);
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
     downloadFile(wav, `hum2score-recording-${stamp}.wav`, 'audio/wav');
-    debugStatus.textContent = `録音を保存しました（${recordedAudio.duration.toFixed(1)}秒 / ${recordedAudio.sampleRate} Hz / ${channels.length}ch）`;
+    i18n.bind(debugStatus, 'debug.wavSaved', { sec: recordedAudio.duration.toFixed(1), rate: recordedAudio.sampleRate, ch: channels.length });
   } catch (err) {
     console.error('録音のダウンロードエラー:', err);
-    debugStatus.textContent = `録音をダウンロードできませんでした（${err.message}）`;
+    i18n.bind(debugStatus, 'debug.wavFailed');
   }
 }
 debugWav.addEventListener('click', downloadRecordingWav);
@@ -714,4 +841,6 @@ window.getDebugState = () => ({
   ly: score ? score.ly : null,
   midiLength: score ? score.midiBytes.length : null,
   hasSvg: !!(score && score.svg),
+  lang: i18n.getLang(),
+  waveform: { running: wave.running, frames: wave.frames, peak: wave.peak },
 });
