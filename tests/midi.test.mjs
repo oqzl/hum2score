@@ -3,7 +3,7 @@
  * 書き出した MIDI を、別に書いた読み取り側(tests/midi-util.mjs)で読み直して、元の notes.json と照合する。
  * 実行: node tests/midi.test.mjs
  */
-import { generateMIDI } from '../midi.js';
+import { generateMIDI } from '../js/midi.js';
 import { parseMidi } from './midi-util.mjs';
 
 let failed = 0;

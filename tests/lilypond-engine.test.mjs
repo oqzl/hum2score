@@ -9,7 +9,7 @@
  *
  * 実行: node tests/lilypond-engine.test.mjs   (約 30 秒。LilyPond のエンジンを読み込むため)
  */
-import { generateLilypond } from '../lilypond.js';
+import { generateLilypond } from '../js/lilypond.js';
 import { createReusableCompiler } from '../vendor/lilypond-wasm/src/index.mjs';
 import { CASES } from './lilypond-cases.mjs';
 import { parseMidi } from './midi-util.mjs';

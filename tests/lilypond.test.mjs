@@ -5,7 +5,7 @@
  *
  * 本物の LilyPond エンジンで音の高さと長さを確かめるテストは tests/lilypond-engine.test.mjs。
  */
-import { generateLilypond } from '../lilypond.js';
+import { generateLilypond } from '../js/lilypond.js';
 import { CASES, INVALID, lyOf, seq } from './lilypond-cases.mjs';
 
 let failed = 0;

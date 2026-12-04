@@ -10,11 +10,11 @@
  * 実行: node tests/quantize.test.mjs
  *       node tests/quantize.test.mjs --live   参照実装を今実行し直して、ゴールデンが古くないことも確かめる(uv と Python が要る)
  */
-import { quantize, quantizeSegments } from '../quantize.js';
-import { generateLilypond } from '../lilypond.js';
-import { generateMIDI } from '../midi.js';
-import { detectPitch } from '../pitch.js';
-import { smoothPitch, notesFromFrames } from '../notes.js';
+import { quantize, quantizeSegments } from '../js/quantize.js';
+import { generateLilypond } from '../js/lilypond.js';
+import { generateMIDI } from '../js/midi.js';
+import { detectPitch } from '../js/pitch.js';
+import { smoothPitch, notesFromFrames } from '../js/notes.js';
 import { parseMidi } from './midi-util.mjs';
 import { buildInputs, HAND_CASE_COUNT } from './quantize-cases.mjs';
 import { GOLDEN_PATH, runReference } from './quantize-fixture.mjs';

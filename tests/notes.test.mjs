@@ -5,8 +5,8 @@
  * フレーム列は「[midi または null, フレーム数]」の並びで書く。
  * 特記がなければ 1 フレーム = 10ms（数えやすくするため）。
  */
-import { smoothPitch, notesFromFrames } from '../notes.js';
-import { detectPitch } from '../pitch.js';
+import { smoothPitch, notesFromFrames } from '../js/notes.js';
+import { detectPitch } from '../js/pitch.js';
 
 let failed = 0;
 function check(name, ok, detail = '') {

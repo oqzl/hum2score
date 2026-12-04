@@ -3,8 +3,8 @@
  * 合成信号 → ピッチ検出 → 音符化 → 量子化 → .ly / MIDI
  * 実行: node tests/pipeline.test.mjs
  */
-import { detectPitch } from '../pitch.js';
-import { toNoteList, buildScoreData, buildFromNotesJson, isValidBpm, ConversionError, BPM_MIN, BPM_MAX } from '../pipeline.js';
+import { detectPitch } from '../js/pitch.js';
+import { toNoteList, buildScoreData, buildFromNotesJson, isValidBpm, ConversionError, BPM_MIN, BPM_MAX } from '../js/pipeline.js';
 import { parseMidi } from './midi-util.mjs';
 
 let failed = 0;

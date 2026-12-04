@@ -2,8 +2,8 @@
  * notes.js smoothPitch（T6）の固定ケーステスト
  * 実行: node tests/smooth.test.mjs
  */
-import { smoothPitch } from '../notes.js';
-import { detectPitch } from '../pitch.js';
+import { smoothPitch } from '../js/notes.js';
+import { detectPitch } from '../js/pitch.js';
 
 let failed = 0;
 function check(name, ok, detail = '') {

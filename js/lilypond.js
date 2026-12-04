@@ -179,7 +179,8 @@ export async function renderSVG(lilypondSource, onProgress) {
   if (!compilerInstance) {
     // 初回ロード
     if (onProgress) onProgress({ stage: 'loading', message: 'WASM モジュールを読み込み中...' });
-    const { createReusableCompiler } = await import('./vendor/lilypond-wasm/src/index.mjs');
+    // js/ から見た vendor の位置（このファイルは js/ にあるので ../vendor）
+    const { createReusableCompiler } = await import('../vendor/lilypond-wasm/src/index.mjs');
     compilerInstance = createReusableCompiler();
     
     if (onProgress) onProgress({ stage: 'preloading', message: 'LilyPond エンジンを初期化中...' });

@@ -4,7 +4,7 @@
  *   追加: 基準ピッチ A4 を変えたときの音名とセント誤差
  * 実行: node tests/pitch.test.mjs
  */
-import { detectPitch, freqToNote, framesToNotes } from '../pitch.js';
+import { detectPitch, freqToNote, framesToNotes } from '../js/pitch.js';
 
 const SR = 22050;
 let failed = 0;

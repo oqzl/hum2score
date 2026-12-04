@@ -49,15 +49,16 @@ Kiro がタスク定義を読んで実装を進める。
 hum2score/
 ├── index.html        # エントリーポイント（公開時もルートに置く）
 ├── style.css         # スタイル
-├── main.js           # UI 配線と状態管理
-├── pipeline.js       # 変換の一本道（音符化 → 量子化 → .ly / MIDI）。純粋関数
-├── recorder.js       # 録音・リサンプル
-├── pitch.js          # f0 検出（自己相関）
-├── notes.js          # 平滑化・音符化
-├── quantize.js       # 量子化
-├── lilypond.js       # .ly 生成・WASM 描画
-├── midi.js           # MIDI 生成
-├── player.js         # MIDI 再生（html-midi-player）
+├── js/               # 画面と変換のモジュール（index.html が js/main.js を読み込む）
+│   ├── main.js       # UI 配線と状態管理
+│   ├── pipeline.js   # 変換の一本道（音符化 → 量子化 → .ly / MIDI）。純粋関数
+│   ├── recorder.js   # 録音・リサンプル
+│   ├── pitch.js      # f0 検出（自己相関）
+│   ├── notes.js      # 平滑化・音符化
+│   ├── quantize.js   # 量子化
+│   ├── lilypond.js   # .ly 生成・WASM 描画
+│   ├── midi.js       # MIDI 生成
+│   └── player.js     # MIDI 再生（html-midi-player）
 ├── vendor/
 │   └── lilypond-wasm/ # @sightread/lilypond-wasm（ローカルコピー）
 ├── tests/            # 単体テストと LilyPond での照合（node tests/<名前>.test.mjs）
