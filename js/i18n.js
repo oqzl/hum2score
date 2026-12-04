@@ -39,7 +39,7 @@ const STRINGS = {
     'btn.play': 'Play',
     'btn.dlLy': 'Download .ly',
     'btn.dlMidi': 'Download MIDI',
-    'btn.sample': 'Try the sample melody (Furusato)',
+    'btn.sample': 'Try the sample melody (Kaeru no Uta)',
 
     'debug.summary': 'Debug',
     'debug.copy': 'Copy',
@@ -91,7 +91,7 @@ const STRINGS = {
     'record.loadFailed': 'Could not load the recording',
     'record.loading': 'Loading the recording…',
     'record.sampleLoading': 'Loading the sample melody…',
-    'record.sampleLoaded': 'Sample melody loaded (Furusato, {sec} s)',
+    'record.sampleLoaded': 'Sample melody loaded (Kaeru no Uta, {sec} s)',
     'record.sampleLoadFailed': 'Could not load the sample melody. Check the network and try again.',
     'record.reasonDecode': 'The recording could not be read as audio.',
     'record.reasonOther': 'The recording could not be loaded.',
@@ -102,7 +102,7 @@ const STRINGS = {
     'mic.denied': 'Microphone access was not allowed. Allow it in the browser settings, or try the sample melody.',
     'mic.notFound': 'No microphone was found. Check the connection, or try the sample melody.',
     'mic.failed': 'Could not access the microphone.',
-    'mic.sampleGuide': '→ You can try every step with the "Try the sample melody (Furusato)" button at the bottom of the page.',
+    'mic.sampleGuide': '→ You can try every step with the "Try the sample melody (Kaeru no Uta)" button at the bottom of the page.',
 
     'play.loading': 'Preparing playback…',
     'play.playing': 'Playing',
@@ -138,7 +138,7 @@ const STRINGS = {
     'btn.play': '再生',
     'btn.dlLy': '.ly をダウンロード',
     'btn.dlMidi': 'MIDI をダウンロード',
-    'btn.sample': 'サンプルを試す（ふるさと）',
+    'btn.sample': 'サンプルを試す（かえるのうた）',
 
     'debug.summary': 'デバッグ',
     'debug.copy': 'コピー',
@@ -190,7 +190,7 @@ const STRINGS = {
     'record.loadFailed': '録音の読み込みに失敗しました',
     'record.loading': '録音を読み込み中...',
     'record.sampleLoading': 'サンプル旋律を読み込んでいます…',
-    'record.sampleLoaded': 'サンプル旋律を読み込みました（ふるさと、{sec}秒）',
+    'record.sampleLoaded': 'サンプル旋律を読み込みました（かえるのうた、{sec}秒）',
     'record.sampleLoadFailed': 'サンプル旋律を読み込めませんでした。通信を確認して、もう一度押してください。',
     'record.reasonDecode': 'この録音データを音声として読み込めませんでした。',
     'record.reasonOther': '録音データを読み込めませんでした。',
@@ -201,7 +201,7 @@ const STRINGS = {
     'mic.denied': 'マイクの使用が許可されませんでした。ブラウザの設定で許可するか、サンプル旋律をお試しください。',
     'mic.notFound': 'マイクが見つかりませんでした。接続を確認するか、サンプル旋律をお試しください。',
     'mic.failed': 'マイクを使えませんでした。',
-    'mic.sampleGuide': '→ 画面下部の「サンプルを試す（ふるさと）」ボタンで機能を確認できます。',
+    'mic.sampleGuide': '→ 画面下部の「サンプルを試す（かえるのうた）」ボタンで機能を確認できます。',
 
     'play.loading': '再生の準備をしています…',
     'play.playing': '再生中',

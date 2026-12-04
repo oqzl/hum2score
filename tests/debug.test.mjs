@@ -132,9 +132,9 @@ const section = (text, n) => {
 // ── レポート: 録音の入力元(マイク / サンプル旋律の WAV) ──
 {
   const base = { now: new Date(0), settings: { a4: 440, bpm: 80, a4Text: '440', bpmText: '80' }, analysis: null, pitchFrames: null, convert: null };
-  const rec = { durationSec: 36, sampleRate: 22050, channels: 1, peak: 0.5, meanAbs: 0.1, rms: 0.15 };
-  const sampleText = buildDebugReport({ ...base, recording: { ...rec, source: 'サンプル旋律（furusato.wav）' } });
-  check('入力元: サンプル旋律を読み込んだときは、1. 録音に「入力: サンプル旋律（furusato.wav）」と長さが出る', section(sampleText, 1).includes('入力: サンプル旋律（furusato.wav）') && section(sampleText, 1).includes('長さ: 36.000 秒'));
+  const rec = { durationSec: 24, sampleRate: 22050, channels: 1, peak: 0.5, meanAbs: 0.1, rms: 0.15 };
+  const sampleText = buildDebugReport({ ...base, recording: { ...rec, source: 'サンプル旋律（kaeru.wav）' } });
+  check('入力元: サンプル旋律を読み込んだときは、1. 録音に「入力: サンプル旋律（kaeru.wav）」と長さが出る', section(sampleText, 1).includes('入力: サンプル旋律（kaeru.wav）') && section(sampleText, 1).includes('長さ: 24.000 秒'));
   const micText = buildDebugReport({ ...base, recording: { ...rec, source: 'マイクの録音' } });
   check('入力元: マイクの録音は「入力: マイクの録音」', section(micText, 1).includes('入力: マイクの録音'));
   const noSource = buildDebugReport({ ...base, recording: rec });
