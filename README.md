@@ -1,125 +1,127 @@
 # Hum2Score Lite
 
-鼻歌を録音すると楽譜の下書き（SVG）が出る、単一ページの Web アプリ。
-変換の全処理をブラウザ内で行う（サーバなし、静的ホスティングで公開）。
+日本語版: [README-ja.md](README-ja.md)
 
-## 使い方
+A single-page web app that turns a hummed recording into a draft score (SVG).
+All conversion runs in the browser (no server; published as a static site).
 
-1. [公開URL](https://oqzl.github.io/hum2score/) を開く（GitHub Pages）。表示は英語が既定で、右上の「日本語」で切り替えられる
-2. 「1. 録音する」の「録音を開始」を押してマイクに鼻歌を歌う（最大60秒）。録音中はマイク入力の波形が出る
-3. 「2. 楽譜にする」の「楽譜にする」を押すと、楽譜（SVG）が表示される
-4. BPM を変えると音価だけが再計算される。基準ピッチ A4（415〜450 Hz）を変えると音名の判定がやり直される
-5. 「3. 再生とダウンロード」で再生したり、`.ly` ファイルや MIDI ファイルをダウンロードしたりできる
+## How to use
 
-マイクが使えない場合は「サンプルを試す（かえるのうた）」（英語表示では「Try the sample melody (Kaeru no Uta)」）で動作確認できる。鼻歌で録った「かえるのうた」の WAV（24秒）をマイクの録音の代わりに読み込み、録音と同じ経路で解析・楽譜表示まで通す。BPM 欄はこの録音のテンポ（80）になり、「録音を再生」でサンプルの音を聞ける。
+1. Open the [public URL](https://oqzl.github.io/hum2score/) (GitHub Pages). The UI is in English by default; switch with "日本語" at the top right
+2. In "1. Record", press "Start recording" and hum into the microphone (up to 60 seconds). The microphone input waveform is shown while recording
+3. In "2. Convert", press "Make score" to display the score (SVG)
+4. Changing the BPM recalculates only the note values. Changing the reference pitch A4 (415–450 Hz) redoes the note-name detection
+5. In "3. Play & Download", you can play the result or download the `.ly` file and the MIDI file
 
-### 既知の制限
+If you cannot use a microphone, try "Try the sample melody (Kaeru no Uta)" (「サンプルを試す（かえるのうた）」 in the Japanese UI). It loads a hummed WAV of "Kaeru no Uta" (24 seconds) in place of a microphone recording and runs it through the same path as a recording, all the way to the score. The BPM field is set to this recording's tempo (80), and "Play recording" plays the sample audio.
 
-- iOS では楽譜の表示（LilyPond WASM の描画）が動かない（サンプル旋律でも失敗する。デスクトップ Chrome では動く）。iOS でも録音・変換・`.ly` と MIDI のダウンロードは使える
-- 再生は CDN（jsDelivr）とサウンドフォント（storage.googleapis.com）に依存する。届かないときは再生だけが使えない
+### Known limitations
 
-## 技術スタック
+- On iOS, score display (LilyPond WASM rendering) does not work (it fails even with the sample melody; it works in desktop Chrome). Recording, conversion, and the `.ly` and MIDI downloads still work on iOS
+- Playback depends on a CDN (jsDelivr) and a sound font (storage.googleapis.com). If they cannot be reached, only playback is unavailable
 
-- HTML / CSS / JavaScript（バンドルなし、静的ファイルのみ）
-- LilyPond WASM（[@sightread/lilypond-wasm](https://github.com/sightread/lilypond-wasm)、`vendor/` にローカルコピー）: ブラウザ内で楽譜 SVG を描画
-- [html-midi-player](https://github.com/cifkao/html-midi-player)（Tone.js・Magenta.js とあわせて jsDelivr の CDN から読む）とサウンドフォント SGM+: MIDI の再生
-- WebAudio API / MediaRecorder: 録音・リサンプル・録音中の波形
-- GitHub Pages: 静的ホスティング
+## Tech stack
 
-## 変換パイプライン
+- HTML / CSS / JavaScript (no bundler, static files only)
+- LilyPond WASM ([@sightread/lilypond-wasm](https://github.com/sightread/lilypond-wasm), local copy in `vendor/`): renders the score SVG in the browser
+- [html-midi-player](https://github.com/cifkao/html-midi-player) (loaded from the jsDelivr CDN together with Tone.js and Magenta.js) and the SGM+ sound font: MIDI playback
+- WebAudio API / MediaRecorder: recording, resampling, and the waveform during recording
+- GitHub Pages: static hosting
+
+## Conversion pipeline
 
 ```
-マイク録音（最大60秒）またはサンプルの WAV → 22050Hz モノラルへリサンプル
-  → 解析用に 1200Hz の低域通過フィルタ
-  → YIN で f0 検出（C2–C6、フレーム長2048、ホップ256）
-  → 基準ピッチ A4 で MIDI 化 + 中央値フィルタ（サイズ5）
-  → 音符化（80ms 未満は吸収、90ms 以下の隙間は埋める）
-  → 滑り寄せ（半音違いの短い滑り込みを、次の長い音にまとめる）
-  → 量子化（16分グリッド、先頭の位相合わせ、±1ユニットの揺れ補正、unit/2 未満の隙間は直前の音に繋ぐ、BPM 手動指定）
-  → notes.json（休符は note: -1）
-  → LilyPond .ly 生成（\relative c'、小節境界はタイ、最後の小節は休符で埋める）
-  → WASM で SVG 描画 ／ notes.json から MIDI を作って再生・ダウンロード
+Microphone recording (up to 60 s) or the sample WAV → resample to 22050 Hz mono
+  → 1200 Hz low-pass filter for analysis
+  → f0 detection with YIN (C2–C6, frame length 2048, hop 256)
+  → convert to MIDI using the reference pitch A4 + median filter (size 5)
+  → note segmentation (notes shorter than 80 ms are absorbed, gaps of 90 ms or less are filled)
+  → slide absorption (a short slide-in a semitone away is merged into the following longer note)
+  → quantization (16th-note grid, phase alignment of the first note, ±1-unit jitter correction, gaps shorter than unit/2 are joined to the previous note, manual BPM)
+  → notes.json (rests are note: -1)
+  → LilyPond .ly generation (\relative c', ties across barlines, last bar padded with rests)
+  → SVG rendering with WASM / MIDI built from notes.json for playback and download
 ```
 
-詳しい規則は `.kiro/steering/tech.md`。量子化と .ly 生成は試作 `reference/hum2score.py` を正としている。
+See `.kiro/steering/tech.md` for the detailed rules. Quantization and .ly generation follow the prototype `reference/hum2score.py` as the source of truth.
 
-## Kiro での開発方法
+## Developing with Kiro
 
-このプロジェクトは [Kiro IDE](https://kiro.dev) の spec 機能を使って実装した。
+This project was implemented with the spec feature of [Kiro IDE](https://kiro.dev).
 
-1. Kiro IDE でリポジトリを開く
-2. `.kiro/specs/hum-to-score-lite/tasks.md` のタスクを **1回に1つだけ** 実行する
-3. 各タスクの受け入れ条件を満たしてから次へ進む
+1. Open the repository in Kiro IDE
+2. Run the tasks in `.kiro/specs/hum-to-score-lite/tasks.md` **one at a time**
+3. Move on only after each task's acceptance criteria are met
 
-spec には要件（`requirements.md`）・設計（`design.md`）・タスク（`tasks.md`）が含まれており、
-Kiro がタスク定義を読んで実装を進める。技術規約とプロダクトの範囲は `.kiro/steering/` にある。
+The spec contains the requirements (`requirements.md`), design (`design.md`), and tasks (`tasks.md`),
+and Kiro reads the task definitions to carry out the implementation. Technical conventions and the product scope are in `.kiro/steering/`.
 
-## テスト
+## Tests
 
-- `npm test`: 単体テスト（`tests/*.test.mjs`）、実際の LilyPond WASM での照合、量子化の参照実装との照合（uv と Python が要る。無ければ SKIP と表示される）を 1 コマンドで回す
-- ブラウザでの通しテスト（puppeteer-core、リポジトリ外の `/tmp/e2e/` にある手元用）: リポジトリのルートで `python3 -m http.server 8896` を起動し、`UI_LANG=en node /tmp/e2e/<名前>.mjs`（`UI_LANG=ja` も）で実行する
+- `npm test`: runs the unit tests (`tests/*.test.mjs`), the check against the real LilyPond WASM, and the check of quantization against the reference implementation (needs uv and Python; shown as SKIP if missing) in one command
+- End-to-end browser tests (puppeteer-core, local-only scripts in `/tmp/e2e/` outside the repository): start `python3 -m http.server 8896` at the repository root and run `UI_LANG=en node /tmp/e2e/<name>.mjs` (also `UI_LANG=ja`)
 
-## ディレクトリ構成
+## Directory layout
 
 ```
 hum2score/
-├── index.html        # エントリーポイント（公開時もルートに置く）
-├── style.css         # スタイル（広い画面は 2 カラム、狭い画面は 1 カラム）
+├── index.html        # Entry point (stays at the root when published)
+├── style.css         # Styles (2 columns on wide screens, 1 column on narrow screens)
 ├── assets/
-│   └── kaeru.wav     # サンプル旋律（鼻歌の「かえるのうた」、24秒、22050Hz モノラル 16bit）
-├── js/               # 画面と変換のモジュール（index.html が js/main.js を読み込む）
-│   ├── main.js       # UI 配線と状態管理
-│   ├── pipeline.js   # 変換の一本道（音符化 → 量子化 → .ly / MIDI）。純粋関数
-│   ├── recorder.js   # 録音・リサンプル・録音中の波形
-│   ├── pitch.js      # f0 検出（YIN）
-│   ├── notes.js      # 平滑化・音符化・滑り寄せ
-│   ├── quantize.js   # 量子化（reference/hum2score.py の移植）
-│   ├── lilypond.js   # .ly 生成・WASM 描画
-│   ├── midi.js       # MIDI 生成
-│   ├── player.js     # MIDI 再生（html-midi-player）
-│   ├── debug.js      # デバッグ表示の整形と録音の WAV 書き出し（観測だけで、変換には影響しない）
-│   └── i18n.js       # 画面の文字列（英語／日本語）
+│   └── kaeru.wav     # Sample melody (hummed "Kaeru no Uta", 24 s, 22050 Hz mono 16-bit)
+├── js/               # UI and conversion modules (index.html loads js/main.js)
+│   ├── main.js       # UI wiring and state management
+│   ├── pipeline.js   # The conversion path (notes → quantization → .ly / MIDI). Pure functions
+│   ├── recorder.js   # Recording, resampling, waveform during recording
+│   ├── pitch.js      # f0 detection (YIN)
+│   ├── notes.js      # Smoothing, note segmentation, slide absorption
+│   ├── quantize.js   # Quantization (port of reference/hum2score.py)
+│   ├── lilypond.js   # .ly generation and WASM rendering
+│   ├── midi.js       # MIDI generation
+│   ├── player.js     # MIDI playback (html-midi-player)
+│   ├── debug.js      # Debug report formatting and WAV export of the recording (observation only; does not affect conversion)
+│   └── i18n.js       # UI strings (English / Japanese)
 ├── vendor/
-│   └── lilypond-wasm/ # @sightread/lilypond-wasm（ローカルコピー）
-├── tests/            # 単体テストと LilyPond での照合（npm test で全部回る）
-│   └── legacy/       # 比較用に残した旧ピッチ検出（自己相関）。本体からは使わない
-├── reference/        # 試作 hum2score.py（量子化・.ly 生成の参照実装）
+│   └── lilypond-wasm/ # @sightread/lilypond-wasm (local copy)
+├── tests/            # Unit tests and LilyPond checks (all run by npm test)
+│   └── legacy/       # Old pitch detector (autocorrelation) kept for comparison. Not used by the app
+├── reference/        # Prototype hum2score.py (reference implementation of quantization and .ly generation)
 ├── docs/
-│   └── archive/      # 初期の手動テスト手順など（現状とは異なる。どこからも参照していない）
+│   └── archive/      # Early manual test procedures, etc. (out of date; not referenced anywhere)
 ├── tools/
-│   └── wasm-harness/ # LilyPond WASM の検証用ハーネス（手元用。pkg は vendor へのリンクで .gitignore 済み）
+│   └── wasm-harness/ # Harness for testing LilyPond WASM (local use; pkg is a link to vendor and is in .gitignore)
 └── .kiro/
-    ├── specs/hum-to-score-lite/   # 要件・設計・タスク定義
-    └── steering/                  # 技術規約・プロダクトの範囲
+    ├── specs/hum-to-score-lite/   # Requirements, design, and task definitions
+    └── steering/                  # Technical conventions and product scope
 ```
 
-## 実装の進捗
+## Implementation progress
 
-| タスク | 内容 | 状態 |
+| Task | Description | Status |
 |--------|------|------|
-| T1 | プロジェクト土台 | ✅ |
-| T2 | サンプル旋律データ（T22 で鼻歌の WAV に置き換え） | ✅ |
-| T3 | 録音 | ✅ |
-| T4 | マイク不許可時の処理 | ✅ |
-| T5 | ピッチ検出（のちに YIN へ置き換え） | ✅ |
-| T6 | 平滑化 | ✅ |
-| T7 | 音符化 | ✅ |
-| T8 | 量子化 | ✅ |
-| T9 | .ly 生成 | ✅ |
-| T10 | MIDI 生成 | ✅ |
-| T11 | 再生（html-midi-player） | ✅ |
-| T12 | LilyPond WASM 組み込み | ✅ |
-| T13 | 本配線 | ✅ |
-| T14 | 出力と失敗時の処理 | ✅ |
-| T17 | デバッグ表示 | ✅ |
-| T18 | ピッチ検出の YIN 化・録音の WAV ダウンロード | ✅ |
-| T19 | UI 修正（波形・再生・言語切り替え・エラー文・楽譜枠・描画の再試行・レスポンシブ） | ✅ |
-| T20 | 滑り寄せ（スライド吸収） | ✅ |
-| T21 | 前段の改善（検出上限 C6、録音の音声処理オフ、低域通過フィルタ、短い隙間の扱い） | ✅ |
-| T22 | サンプル旋律を鼻歌の「かえるのうた」の WAV に置き換え（録音として扱う）、マイク録音の上限を60秒に | ✅ |
-| T15 | テスト hooks | 🔲 未着手 |
-| T16 | README と公開 | 🟡 README と公開は済み。公開URLでの録音→楽譜表示の通しは未確認、iOS は楽譜表示が動かない |
+| T1 | Project skeleton | ✅ |
+| T2 | Sample melody data (replaced with a hummed WAV in T22) | ✅ |
+| T3 | Recording | ✅ |
+| T4 | Handling denied microphone access | ✅ |
+| T5 | Pitch detection (later replaced with YIN) | ✅ |
+| T6 | Smoothing | ✅ |
+| T7 | Note segmentation | ✅ |
+| T8 | Quantization | ✅ |
+| T9 | .ly generation | ✅ |
+| T10 | MIDI generation | ✅ |
+| T11 | Playback (html-midi-player) | ✅ |
+| T12 | LilyPond WASM integration | ✅ |
+| T13 | End-to-end wiring | ✅ |
+| T14 | Output and failure handling | ✅ |
+| T17 | Debug display | ✅ |
+| T18 | YIN pitch detection and WAV download of the recording | ✅ |
+| T19 | UI fixes (waveform, playback, language switch, error messages, score frame, render retry, responsive layout) | ✅ |
+| T20 | Slide absorption | ✅ |
+| T21 | Front-end improvements (detection ceiling C6, browser audio processing off, low-pass filter, handling of short gaps) | ✅ |
+| T22 | Replace the sample melody with a hummed WAV of "Kaeru no Uta" (treated as a recording); raise the microphone recording limit to 60 seconds | ✅ |
+| T15 | Test hooks | 🔲 Not started |
+| T16 | README and publishing | 🟡 README and publishing done. Recording → score on the public URL not yet verified; score display does not work on iOS |
 
-## ライセンス
+## License
 
-MIT（`LICENSE`）
+MIT (`LICENSE`)
