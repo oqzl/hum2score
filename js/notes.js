@@ -7,6 +7,7 @@
  *   - MIDI 化 + 中央値フィルタ（サイズ5）                   … T6 smoothPitch
  *   - 80ms 未満の音は長い方の隣へ吸収                        … T7 notesFromFrames
  *   - 同じ音に挟まれた 90ms 以下の無声は瞬断として埋める      … T7 notesFromFrames
+ *   - 半音下からの短い滑り込みを、次の長い音へ吸収する        … T20 absorbSlides（音符化の直後）
  */
 
 import { freqToNote } from './pitch.js';
@@ -147,4 +148,64 @@ export function notesFromFrames(frames, opts = {}) {
   return segs
     .filter(s => s.midi !== null)
     .map(s => ({ midi: s.midi, startSec: frames[s.start].time, durSec: dur(s) }));
+}
+
+/**
+ * 滑り寄せ（スライド吸収）のしきい値。ここだけで決める。
+ *
+ * 根拠（実声テストの実測）：鼻歌では、目的の音へ半音下（または上）から滑り込むことが多く、
+ * その滑り込みが「0.1〜0.2 秒ほどの短い音 → 目的の長い音」と 2 音に分かれて検出された。
+ * 滑り込みの部分は 0.20 秒以下、目的の音は 0.25 秒以上で、間に無声は挟まらなかった。
+ * 全音以上の差や、どちらも長い 2 音は、意図した旋律の動きとして残す。
+ */
+export const SLIDE = {
+  /** 前の音 A の長さの上限（秒）。これ以下なら滑り込みの候補 */
+  maxSlideSec: 0.20,
+  /** 次の音 B の長さの下限（秒）。これ以上で、かつ A より長いときだけ吸収する */
+  minTargetSec: 0.25,
+  /** A と B の音程差（半音の数の絶対値）。ちょうどこの値のときだけ吸収する */
+  semitones: 1,
+  /** A の終わりと B の始まりの差がこれ未満なら「休符を挟まず接している」とみなす（秒） */
+  maxGapSec: 0.05,
+};
+
+/**
+ * 滑り寄せ（スライド吸収）：音符化の直後に、半音違いの短い滑り込みを次の長い音へまとめる。
+ *
+ * 前の音符 A と次の音符 B が次をすべて満たすとき、A を消し、B の開始を A の開始に前倒しして 1 音にする
+ * （B の長さは、前倒しした分だけ延びる。A と B の間のわずかな隙間も B に含まれる）：
+ *   - A の終わりと B の始まりの差が SLIDE.maxGapSec 未満（休符を挟まない）
+ *   - A の長さが SLIDE.maxSlideSec 以下
+ *   - B の長さが SLIDE.minTargetSec 以上で、かつ A より長い
+ *   - A と B の音程差がちょうど SLIDE.semitones（±1 半音）
+ * 左から右へ 1 回だけ調べる。吸収が起きたら、まとめた音を B として、その次のペアの判定を続ける（連鎖可）。
+ * 入力は変更しない。
+ *
+ * @param {Array<{midi: number, startSec: number, durSec: number}>} notes - notesFromFrames の出力（開始の順）
+ * @returns {Array<{midi: number, startSec: number, durSec: number}>}
+ */
+export function absorbSlides(notes) {
+  const out = [];
+  for (const n of notes) {
+    const b = { midi: n.midi, startSec: n.startSec, durSec: n.durSec };
+    const a = out[out.length - 1];
+    if (a && isSlide(a, b)) {
+      const end = b.startSec + b.durSec;
+      b.startSec = a.startSec;
+      b.durSec = end - a.startSec;
+      out.pop();
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+/** A → B が滑り込みか（absorbSlides の条件） */
+function isSlide(a, b) {
+  const gap = b.startSec - (a.startSec + a.durSec);
+  return Math.abs(gap) < SLIDE.maxGapSec
+    && a.durSec <= SLIDE.maxSlideSec + EPS
+    && b.durSec >= SLIDE.minTargetSec - EPS
+    && b.durSec > a.durSec
+    && Math.abs(b.midi - a.midi) === SLIDE.semitones;
 }

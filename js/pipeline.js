@@ -9,7 +9,7 @@
  * 描画（LilyPond WASM → SVG）はブラウザ専用なので lilypond.js の renderSVG に任せる。
  */
 
-import { smoothPitch, notesFromFrames } from './notes.js';
+import { smoothPitch, notesFromFrames, absorbSlides } from './notes.js';
 import { quantize } from './quantize.js';
 import { generateLilypond } from './lilypond.js';
 import { generateMIDI } from './midi.js';
@@ -37,7 +37,7 @@ export function isValidBpm(bpm) {
 }
 
 /**
- * ピッチ検出の結果 → 音符列。基準ピッチ A4 で MIDI ノート番号に換算し、平滑化して音符にする。
+ * ピッチ検出の結果 → 音符列。基準ピッチ A4 で MIDI ノート番号に換算し、平滑化して音符にし、滑り寄せをかける。
  * 録音の再解析はしない（pitchFrames は録音ごとに 1 回だけ作ればよい）。
  *
  * @param {Array<{time: number, freq: number|null}>} pitchFrames - pitch.detectPitch の出力
@@ -51,7 +51,8 @@ export function isValidBpm(bpm) {
 export function toNoteList(pitchFrames, refA4, trace = null) {
   const smoothed = smoothPitch(pitchFrames, refA4);
   if (trace) trace.smoothedFrames = smoothed;
-  const noteList = notesFromFrames(smoothed);
+  // 音符化の直後に、半音違いの短い滑り込みを次の長い音へまとめる（滑り寄せ）。デバッグの「4. 音符化の後」はこの後の列
+  const noteList = absorbSlides(notesFromFrames(smoothed));
   if (trace) trace.noteList = noteList;
   if (noteList.length === 0) {
     throw new ConversionError('音の高さを検出できませんでした。無音に近い、短すぎる、または雑音が多い録音かもしれません。', 'NO_PITCH');
