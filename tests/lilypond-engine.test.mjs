@@ -13,6 +13,7 @@ import { generateLilypond } from '../js/lilypond.js';
 import { createReusableCompiler } from '../vendor/lilypond-wasm/src/index.mjs';
 import { CASES } from './lilypond-cases.mjs';
 import { parseMidi } from './midi-util.mjs';
+import { renderSVG } from '../js/lilypond.js';
 
 let failed = 0;
 function check(name, ok, detail = '') {
@@ -57,6 +58,17 @@ try {
   }
 } finally {
   compiler.dispose();
+}
+
+// ── renderSVG(画面が使う描画関数)が、従来の戻り値(svg・midi)に加えて、LilyPond のログを返す ──
+{
+  const ly = generateLilypond(CASES[0].notes);
+  const r = await renderSVG(ly);
+  check('renderSVG: SVG と MIDI を従来どおり返す', typeof r.svg === 'string' && r.svg.includes('<svg') && r.midi instanceof Uint8Array && r.midi.length > 0, `svg ${r.svg.length} 文字 / midi ${r.midi?.length} バイト`);
+  check('renderSVG: LilyPond のログ(logs)を返す(デバッグ表示用)。文字列の配列で、成功の行を含む',
+    Array.isArray(r.logs) && r.logs.length > 0 && r.logs.every(l => typeof l === 'string') && r.logs.some(l => /success|compil/i.test(l)),
+    `${r.logs.length} 行: ${r.logs.slice(-1)[0]}`);
+  check('renderSVG: ログに警告・エラーが無い(このケースは正常)', !r.logs.some(l => /warning|error/i.test(l)));
 }
 
 console.log(failed === 0 ? '\n全テスト合格' : `\n${failed} 件失敗`);

@@ -208,5 +208,6 @@ export async function renderSVG(lilypondSource, onProgress) {
   const svgText = new TextDecoder().decode(result.files[svgName]);
   const midiBytes = midiName ? result.files[midiName] : null;
   
-  return { svg: svgText, midi: midiBytes };
+  // logs は LilyPond の出力(警告を含む)。デバッグ表示のための観測用で、描画の結果には影響しない
+  return { svg: svgText, midi: midiBytes, logs: result.logs ?? [] };
 }

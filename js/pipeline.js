@@ -37,11 +37,17 @@ export function isValidBpm(bpm) {
  *
  * @param {Array<{time: number, freq: number|null}>} pitchFrames - pitch.detectPitch の出力
  * @param {number} refA4 - 基準ピッチ A4（Hz）
+ * @param {object} [trace] - デバッグ表示のための観測用。渡すと、途中の値を trace.smoothedFrames（平滑化の後のフレーム列）と
+ *   trace.noteList（音符列）に書き込む。結果には影響しない（渡さなくても、渡しても、戻り値と例外は同じ）。
+ *   音が検出できずに例外になるときも、書き込みは例外の前に済んでいる
  * @returns {Array<{midi: number, startSec: number, durSec: number}>} 1 つ以上
  * @throws {ConversionError} 音が 1 つも検出できなかったとき
  */
-export function toNoteList(pitchFrames, refA4) {
-  const noteList = notesFromFrames(smoothPitch(pitchFrames, refA4));
+export function toNoteList(pitchFrames, refA4, trace = null) {
+  const smoothed = smoothPitch(pitchFrames, refA4);
+  if (trace) trace.smoothedFrames = smoothed;
+  const noteList = notesFromFrames(smoothed);
+  if (trace) trace.noteList = noteList;
   if (noteList.length === 0) {
     throw new ConversionError('音の高さを検出できませんでした。無音に近い、短すぎる、または雑音が多い録音かもしれません。');
   }

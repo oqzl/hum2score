@@ -4,7 +4,7 @@
 
 - 単一ページの静的 Web アプリ（HTML/CSS/JS、ビルド工程なし or 最小）。全処理ブラウザ内
 - 外部ライブラリは LilyPond WASM（@sightread/lilypond-wasm）のみ。それ以外は標準 Web API で書く
-- モジュール分割：recorder / pitch / notes / quantize / lilypond / midi / player / pipeline（変換の一本道。純粋関数）/ main（UI 配線）。いずれも `js/` に置く（index.html と style.css はルート。index.html が `js/main.js` を読み込む）
+- モジュール分割：recorder / pitch / notes / quantize / lilypond / midi / player / pipeline（変換の一本道。純粋関数）/ debug（デバッグ表示の整形。純粋関数。観測だけで変換には影響しない）/ main（UI 配線）。いずれも `js/` に置く（index.html と style.css はルート。index.html が `js/main.js` を読み込む）
   - 変換の中核（pitch 以降）は DOM に触らない純粋関数にし、単体テスト可能にする
 
 ## 変換パイプライン（試作 hum2score の実績値が正本）

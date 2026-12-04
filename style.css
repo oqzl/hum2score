@@ -168,3 +168,53 @@ input[type="number"] {
 [hidden] {
   display: none !important;
 }
+
+/* デバッグ表示: 閉じているときは「デバッグ」の 1 行だけ。通常利用の見た目を変えない */
+#sec-debug {
+  margin-bottom: 0;
+  padding: 0 4px;
+  border: none;
+  background: none;
+}
+
+#debug-panel > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: #888;
+}
+
+.debug-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.debug-actions button {
+  padding: 6px 12px;
+  font-size: 14px;
+  background: #607d8b;
+}
+
+.debug-actions button:hover {
+  background: #546e7a;
+}
+
+.debug-actions button:disabled {
+  background: #ccc;
+}
+
+#debug-text {
+  display: block;
+  width: 100%;
+  min-height: 360px;
+  box-sizing: border-box;
+  padding: 8px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow: auto;
+  resize: vertical;
+}

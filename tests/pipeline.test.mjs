@@ -4,6 +4,7 @@
  * 実行: node tests/pipeline.test.mjs
  */
 import { detectPitch } from '../js/pitch.js';
+import { smoothPitch } from '../js/notes.js';
 import { toNoteList, buildScoreData, buildFromNotesJson, isValidBpm, ConversionError, BPM_MIN, BPM_MAX } from '../js/pipeline.js';
 import { parseMidi } from './midi-util.mjs';
 
@@ -95,6 +96,36 @@ check('一本道: ピッチ検出の結果(pitchFrames)を変更しない', J(pi
   const m = parseMidi(s.midiBytes);
   check('サンプル旋律: .ly(c4 d4 e4 f4 | e4 d4 c2 |、テンポ 90)と MIDI(7 音)ができる',
     body(s.ly) === 'c4 d4 e4 f4 | e4 d4 c2 |' && s.ly.includes('\\tempo 4 = 90') && m.notes.length === 7 && m.tempo === Math.round(60000000 / 90));
+}
+
+// ── trace(デバッグ表示のための観測)は、結果に影響しない ──
+{
+  const plain = toNoteList(pitchFrames, 440);
+  const trace = {};
+  const traced = toNoteList(pitchFrames, 440, trace);
+  check('trace: 渡しても渡さなくても、音符列は完全に同じ', J(traced) === J(plain));
+  check('trace: trace.smoothedFrames は、独立に呼んだ smoothPitch の結果と同じ', J(trace.smoothedFrames) === J(smoothPitch(pitchFrames, 440)));
+  check('trace: trace.noteList は、戻り値と同じ音符列', J(trace.noteList) === J(traced));
+  check('trace: 入力(pitchFrames)を変更しない', J(pitchFrames) === framesCopy);
+
+  // 基準ピッチを変えたときも、同じ(trace の有無で結果が変わらない)
+  const t415 = {};
+  check('trace: 基準 415 でも、渡しても渡さなくても同じ', J(toNoteList(pitchFrames, 415, t415)) === J(toNoteList(pitchFrames, 415)) && J(t415.smoothedFrames) === J(smoothPitch(pitchFrames, 415)));
+
+  // 後段(量子化・.ly・MIDI)の結果も、trace を通した音符列で変わらない
+  const viaTrace = buildScoreData(traced, 120, endSec);
+  check('trace: trace を通した音符列から作った notes.json・.ly・MIDI は、通さないときと同じ',
+    J(viaTrace.notesJson) === J(data.notesJson) && viaTrace.ly === data.ly && J(Array.from(viaTrace.midiBytes)) === J(Array.from(data.midiBytes)));
+
+  // 音が検出できないとき: 例外は trace の有無で同じ。trace には、例外の前までの値が残る
+  const silent = detectPitch(synth([[null, 2.0]]));
+  const catchOf = (fn) => { try { fn(); return null; } catch (e) { return e; } };
+  const eNo = catchOf(() => toNoteList(silent, 440));
+  const tr = {};
+  const eYes = catchOf(() => toNoteList(silent, 440, tr));
+  check('trace: 音が検出できないときの例外は、渡しても渡さなくても同じ(ConversionError と同じ文言)',
+    eNo instanceof ConversionError && eYes instanceof ConversionError && eNo.message === eYes.message);
+  check('trace: そのとき trace には、平滑化の結果(全部無声)と空の音符列が残る', tr.smoothedFrames.length === silent.length && tr.smoothedFrames.every(f => f.midi === null) && tr.noteList.length === 0);
 }
 
 // ── 失敗は、画面に出せる理由つきの例外にする ──

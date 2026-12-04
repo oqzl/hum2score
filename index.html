@@ -63,6 +63,18 @@
     <section id="sec-sample">
       <button id="btn-sample">サンプル旋律（かえるのうた）で試す</button>
     </section>
+
+    <section id="sec-debug">
+      <details id="debug-panel">
+        <summary>デバッグ</summary>
+        <div class="debug-actions">
+          <button id="btn-debug-copy">コピー</button>
+          <button id="btn-debug-rebuild" disabled>再変換してデバッグ更新</button>
+          <span id="debug-status" class="status-text"></span>
+        </div>
+        <textarea id="debug-text" readonly spellcheck="false" aria-label="デバッグ情報（コピーして報告に貼れます）"></textarea>
+      </details>
+    </section>
   </div>
 
   <script src="https://cdn.jsdelivr.net/combine/npm/tone@14.7.58,npm/@magenta/music@1.23.1/es6/core.js,npm/focus-visible@5,npm/html-midi-player@1.4.0"></script>

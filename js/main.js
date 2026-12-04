@@ -15,6 +15,7 @@ import * as pitch from './pitch.js';
 import * as lilypond from './lilypond.js';
 import * as player from './player.js';
 import * as pipeline from './pipeline.js';
+import * as debugView from './debug.js';
 
 // サンプル旋律データ（かえるのうた7音）。notes.json 形式：{ bpm, notes: [{ note, start_u, dur_u }] }
 // note: MIDI ノート番号（休符は -1）、start_u/dur_u: 16分音符単位。BPM は画面の入力を使う
@@ -46,6 +47,11 @@ let analysisId = 0;         // 古い解析結果が、新しい録音を上書�
 // 実測用（コンソールと window.getDebugState() で見られる）
 const debug = { analysisCount: 0, convertCount: 0, timings: {} };
 
+// デバッグ表示(観測だけ。変換の結果には影響しない)のために、変換で実際に使われた中間の値を持つ
+let lastConvert = null;     // 最後の変換 { source, ok, error, a4, bpm, endSec, smoothedFrames, noteList, notesJson, ly, logs, renderError }
+let recordingStats = null;  // 録音の長さ・サンプルレート・音量
+let analysisStats = null;   // 解析用(22050Hz モノラル)の音量と、解析にかかった時間
+
 // ───────────────────────── DOM 要素 ─────────────────────────
 const btnRecord = document.getElementById('btn-record');
 const btnStop = document.getElementById('btn-stop');
@@ -66,6 +72,11 @@ const btnDlMidi = document.getElementById('btn-dl-midi');
 const btnSample = document.getElementById('btn-sample');
 const a4Input = document.getElementById('a4-input');
 const pitchSummary = document.getElementById('pitch-summary');
+const debugPanel = document.getElementById('debug-panel');
+const debugText = document.getElementById('debug-text');
+const debugCopy = document.getElementById('btn-debug-copy');
+const debugRebuild = document.getElementById('btn-debug-rebuild');
+const debugStatus = document.getElementById('debug-status');
 
 const A4_MIN = 415;
 const A4_MAX = 450;
@@ -106,6 +117,7 @@ function setScoreButtons(enabled) {
 /** 「楽譜にする」ボタンは、解析済みの録音があり、変換の途中でないときだけ有効 */
 function updateConvertButton() {
   btnConvert.disabled = !(pitchFrames && !converting);
+  updateDebugControls();
 }
 
 function setConverting(value) {
@@ -116,6 +128,7 @@ function setConverting(value) {
 /** 楽譜とその元データを破棄して、案内の表示に戻す。進行中の変換の結果も捨てる */
 function resetScore(placeholderText = 'ここに楽譜が表示されます') {
   convertSeq++;
+  lastConvert = null;
   score = null;
   activeSource = null;
   converting = false;
@@ -190,6 +203,9 @@ async function analyzeRecording() {
     if (myId !== analysisId) return;
     pitchFrames = frames;
     analyzedSec = samples.length / recorder.ANALYSIS_SAMPLE_RATE;
+    // デバッグ表示のための観測(音量を測るだけ。解析の結果には影響しない)
+    recordingStats = debugView.recordingStats(recordedAudio);
+    analysisStats = { ...debugView.audioStats(samples), audioSec: analyzedSec, sampleRate: recorder.ANALYSIS_SAMPLE_RATE, resampleMs: t1 - t0, detectMs: t3 - t2 };
     debug.analysisCount++;
     debug.timings = { audioSec: analyzedSec, resampleMs: t1 - t0, detectMs: t3 - t2 };
     console.log(`録音の解析: ${analyzedSec.toFixed(1)} 秒の音声 / リサンプル ${Math.round(t1 - t0)}ms / ピッチ検出 ${Math.round(t3 - t2)}ms`);
@@ -197,6 +213,7 @@ async function analyzeRecording() {
     refreshNoteNames();
     updateConvertButton();
     setConvertStatus(idleStatus());
+    renderDebug();
   } catch (err) {
     if (myId !== analysisId) return;
     console.error('解析エラー:', err);
@@ -205,6 +222,7 @@ async function analyzeRecording() {
     updateConvertButton();
     showPitchSummary('録音の解析に失敗しました: ' + err.message, true);
     setConvertStatus(`エラー: 録音の解析に失敗しました（${err.message}）。録音し直してください。`, true);
+    renderDebug();
   }
 }
 
@@ -220,6 +238,8 @@ function showConvertFailure(err, keepsRecording) {
   setScoreButtons(false);
   showScorePlaceholder('楽譜を作れませんでした', true);
   setConvertStatus(`エラー: ${reason}${keepsRecording ? ' 録音は残してあります。' : ''}`, true);
+  if (lastConvert) { lastConvert.ok = false; lastConvert.error = reason; } // デバッグ表示のための観測
+  renderDebug();
 }
 
 /**
@@ -233,10 +253,11 @@ async function showScore(data, source, seq) {
   const t0 = performance.now();
   try {
     setConvertStatus('楽譜を描画しています…');
-    const { svg } = await lilypond.renderSVG(data.ly, (p) => {
+    const { svg, logs } = await lilypond.renderSVG(data.ly, (p) => {
       if (seq === convertSeq) setConvertStatus(p.message || '楽譜を描画しています…');
     });
     if (seq !== convertSeq) return;
+    if (lastConvert) lastConvert.logs = logs; // デバッグ表示のための観測
     score.svg = svg;
     scoreArea.innerHTML = svg;
     setConvertStatus('完了');
@@ -247,8 +268,10 @@ async function showScore(data, source, seq) {
     // 理由は 1 行目だけを出す(読み込みの失敗などは、メッセージにスタックトレースが続く)
     const reason = String(err && err.message ? err.message : err).split('\n')[0];
     setConvertStatus(`エラー: 楽譜の描画に失敗しました（${reason}）。.ly と MIDI のダウンロードは使えます。`, true);
+    if (lastConvert) { lastConvert.renderError = reason; lastConvert.logs = err && err.logs ? err.logs : null; } // デバッグ表示のための観測
   }
   debug.timings.renderMs = performance.now() - t0;
+  renderDebug();
 }
 
 /** 録音 → 楽譜。「楽譜にする」ボタンと、基準ピッチ A4・BPM の変更で呼ばれる */
@@ -267,6 +290,8 @@ async function convertFromRecording() {
 
   const seq = ++convertSeq;
   activeSource = 'recording';
+  // デバッグ表示のための観測。この変換で実際に使われた値を、ここに集める
+  const conv = lastConvert = { source: 'recording', ok: null, a4, bpm, endSec: analyzedSec, smoothedFrames: null, noteList: null, notesJson: null, ly: null, logs: null, renderError: null };
   setConverting(true);
   setScoreButtons(false);
   setConvertStatus('楽譜を作っています…');
@@ -279,11 +304,23 @@ async function convertFromRecording() {
     let noteListMs = 0;
     if (!noteListCache || noteListCache.a4 !== a4) {
       const t = performance.now();
-      noteListCache = { a4, list: pipeline.toNoteList(pitchFrames, a4) };
+      const trace = {}; // デバッグ表示のための観測。変換の結果には影響しない
+      try {
+        noteListCache = { a4, list: pipeline.toNoteList(pitchFrames, a4, trace), smoothedFrames: trace.smoothedFrames };
+      } finally {
+        // 音が検出できず例外になるときも、平滑化の結果は観測として残す
+        conv.smoothedFrames = trace.smoothedFrames ?? null;
+        conv.noteList = trace.noteList ?? null;
+      }
       noteListMs = performance.now() - t;
     }
+    conv.smoothedFrames = noteListCache.smoothedFrames;
+    conv.noteList = noteListCache.list;
     // 解析した音声の長さ(endSec)を必ず渡す(最後の音の長さの調整に必要)
     const data = pipeline.buildScoreData(noteListCache.list, bpm, analyzedSec);
+    conv.notesJson = data.notesJson;
+    conv.ly = data.ly;
+    conv.ok = true;
     debug.convertCount++;
     debug.timings = { ...debug.timings, noteListMs, ...data.timings };
     await showScore(data, 'recording', seq);
@@ -307,6 +344,7 @@ async function showSample() {
   }
   const seq = ++convertSeq;
   activeSource = 'sample';
+  const conv = lastConvert = { source: 'sample', ok: null, a4: null, bpm, endSec: null, smoothedFrames: null, noteList: null, notesJson: null, ly: null, logs: null, renderError: null }; // デバッグ表示のための観測
   btnSample.disabled = true;
   setConverting(true);
   setScoreButtons(false);
@@ -315,6 +353,9 @@ async function showSample() {
     await nextFrame();
     if (seq !== convertSeq) return;
     const data = pipeline.buildFromNotesJson({ ...SAMPLE_NOTES, bpm });
+    conv.notesJson = data.notesJson;
+    conv.ly = data.ly;
+    conv.ok = true;
     await showScore(data, 'sample', seq);
   } catch (err) {
     if (seq !== convertSeq) return;
@@ -330,6 +371,7 @@ btnSample.addEventListener('click', showSample);
 
 // BPM の変更: 保持している音符列から再量子化して、表示を更新する（録音は再解析しない）
 bpmInput.addEventListener('change', () => {
+  renderDebug();
   if (readBpm() === null) {
     setConvertStatus(bpmMessage(), true);
     return;
@@ -341,6 +383,7 @@ bpmInput.addEventListener('change', () => {
 
 // 基準ピッチの変更: 再録音せず、保持した解析結果から換算し直す
 a4Input.addEventListener('change', () => {
+  renderDebug();
   if (readReferenceA4() === null) {
     showPitchSummary(`基準ピッチは ${A4_MIN}〜${A4_MAX} Hz の整数で入力してください。`, true);
     return;
@@ -425,8 +468,11 @@ btnRecord.addEventListener('click', async () => {
     analyzedSec = null;
     analyzing = false;
     noteListCache = null;
+    recordingStats = null;
+    analysisStats = null;
     pitchSummary.hidden = true;
     resetScore();
+    renderDebug();
     setConvertStatus('録音中です');
 
     await recorder.start(
@@ -563,6 +609,78 @@ btnPlayRecording.addEventListener('click', async () => {
     btnPlayRecording.disabled = false;
   }
 });
+
+// ───────────────────────── デバッグ表示 ─────────────────────────
+// 「デバッグ」を開いたときだけ、変換のフェーズごとの中間の値をテキストにして出す。
+// 観測だけで、変換には影響しない。ここで例外が起きても、変換の流れを止めない。
+
+function buildDebugSnapshot() {
+  return {
+    now: new Date(),
+    env: { userAgent: navigator.userAgent, secureContext: window.isSecureContext },
+    settings: { a4: readReferenceA4(), bpm: readBpm(), a4Text: a4Input.value, bpmText: bpmInput.value },
+    recording: recordingStats,
+    analysis: analysisStats,
+    pitchFrames,
+    convert: lastConvert,
+  };
+}
+
+function renderDebug() {
+  if (!debugPanel.open) return;
+  try {
+    debugText.value = debugView.buildDebugReport(buildDebugSnapshot());
+  } catch (err) {
+    console.error('デバッグ表示エラー:', err);
+    debugText.value = `デバッグ表示を作れませんでした: ${err.message}`;
+  }
+}
+
+// 「再変換してデバッグ更新」は、録音済みデータがあって、解析・変換の途中でないときだけ押せる
+function updateDebugControls() {
+  debugRebuild.disabled = !(recordedAudio && !analyzing && !converting);
+}
+
+debugPanel.addEventListener('toggle', renderDebug);
+
+/** テキストをコピーする。https か localhost なら clipboard API、だめなら選択して copy コマンド */
+async function copyDebugText() {
+  const text = debugText.value;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      debugText.focus();
+      debugText.select();
+      if (!document.execCommand('copy')) throw new Error('copy コマンドが使えません');
+    }
+    debugStatus.textContent = 'コピーしました';
+  } catch (err) {
+    console.error('コピーエラー:', err);
+    debugStatus.textContent = 'コピーできませんでした。テキスト欄を長押しして、全選択してコピーしてください';
+  }
+}
+debugCopy.addEventListener('click', copyDebugText);
+
+/** 保持している録音から、リサンプル・ピッチ検出からやり直して再変換する。画面の楽譜も更新される */
+async function rebuildForDebug() {
+  if (!recordedAudio) return;
+  debugRebuild.disabled = true;
+  debugStatus.textContent = '再変換しています…';
+  try {
+    noteListCache = null; // 平滑化・音符化も作り直す
+    await analyzeRecording();
+    if (pitchFrames) await convertFromRecording();
+    debugStatus.textContent = '更新しました';
+  } catch (err) {
+    console.error('再変換エラー:', err);
+    debugStatus.textContent = `再変換できませんでした（${err.message}）`;
+  } finally {
+    updateDebugControls();
+    renderDebug();
+  }
+}
+debugRebuild.addEventListener('click', rebuildForDebug);
 
 console.log('Hum2Score Lite 起動完了');
 // コンソールから参照できるよう公開（実測や確認用）

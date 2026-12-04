@@ -58,7 +58,8 @@ hum2score/
 │   ├── quantize.js   # 量子化
 │   ├── lilypond.js   # .ly 生成・WASM 描画
 │   ├── midi.js       # MIDI 生成
-│   └── player.js     # MIDI 再生（html-midi-player）
+│   ├── player.js     # MIDI 再生（html-midi-player）
+│   └── debug.js      # デバッグ表示の整形（画面下部の「デバッグ」。観測だけで、変換には影響しない）
 ├── vendor/
 │   └── lilypond-wasm/ # @sightread/lilypond-wasm（ローカルコピー）
 ├── tests/            # 単体テストと LilyPond での照合（node tests/<名前>.test.mjs）
