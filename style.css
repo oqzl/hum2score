@@ -149,8 +149,51 @@ input[type="number"] {
   height: auto;
 }
 
-#sec-output button {
-  margin-right: 8px;
+/* 3. 再生とダウンロード：3 つのボタンを横一列(折り返さない)・同じ幅に並べる */
+.output-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  padding: 10px 12px;
+}
+
+.icon-button .btn-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.icon-button .btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 狭い画面：余白と文字を詰めて、3 つが横一列に収まるようにする */
+@media (max-width: 480px) {
+  .output-buttons {
+    gap: 6px;
+  }
+  .icon-button {
+    gap: 4px;
+    padding: 10px 6px;
+    font-size: 14px;
+  }
+}
+
+/* さらに狭い画面(320px 前後)：アイコンだけにする(名前は aria-label で残る) */
+@media (max-width: 340px) {
+  .icon-button .btn-label {
+    display: none;
+  }
 }
 
 #sec-sample {
@@ -268,6 +311,12 @@ input[type="number"] {
 .play-status {
   display: block;
   margin: 8px 0 0 0;
+}
+
+/* 2. 楽譜にする：状態表示はボタン行の下に独立した 1 行で出す */
+.status-line {
+  display: block;
+  margin: 4px 0 0 0;
 }
 
 /* ───── レイアウト ─────

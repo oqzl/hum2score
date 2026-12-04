@@ -45,8 +45,8 @@
           <label for="bpm-input" data-i18n="label.bpm">BPM</label>
           <input id="bpm-input" type="number" value="120" min="40" max="240" step="1" inputmode="numeric">
           <button id="btn-convert" disabled data-i18n="btn.convert">Make score</button>
-          <span id="convert-status" class="status-text">No recording yet</span>
         </div>
+        <p id="convert-status" class="status-text status-line">No recording yet</p>
         <p id="pitch-summary" class="pitch-summary" hidden></p>
       </section>
 
@@ -59,9 +59,13 @@
 
       <section id="sec-output">
         <h2 class="section-heading" data-i18n="h.output">3. Play &amp; Download</h2>
-        <button id="btn-play-score" disabled data-i18n="btn.play">Play</button>
-        <button id="btn-dl-ly" disabled data-i18n="btn.dlLy">Download .ly</button>
-        <button id="btn-dl-midi" disabled data-i18n="btn.dlMidi">Download MIDI</button>
+        <!-- 3 つのボタンは横一列・同じ幅。アイコンはインライン SVG。ダウンロードの 2 つは形式名だけを見せ、
+             「Download .ly」などの文言(辞書の btn.dlLy / btn.dlMidi)はボタンの名前(aria-label)にする -->
+        <div class="output-buttons">
+          <button id="btn-play-score" class="icon-button" disabled aria-label="Play" data-i18n-aria="btn.play"><svg class="btn-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor"/></svg><span class="btn-label" data-i18n="btn.play">Play</span></button>
+          <button id="btn-dl-ly" class="icon-button" disabled aria-label="Download .ly" data-i18n-aria="btn.dlLy"><svg class="btn-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 1.5v8.5M4.5 6.5 8 10l3.5-3.5M2 11.5v2.5h12v-2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="btn-label">.ly</span></button>
+          <button id="btn-dl-midi" class="icon-button" disabled aria-label="Download MIDI" data-i18n-aria="btn.dlMidi"><svg class="btn-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 1.5v8.5M4.5 6.5 8 10l3.5-3.5M2 11.5v2.5h12v-2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="btn-label">MIDI</span></button>
+        </div>
         <p id="play-status" class="status-text play-status" hidden></p>
         <div id="player-container" hidden style="margin-top: 16px;">
           <midi-player id="midi-player" sound-font="https://storage.googleapis.com/magentadata/js/soundfonts/sgm_plus"></midi-player>
