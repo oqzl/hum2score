@@ -161,7 +161,7 @@ function problemLines(logs) {
  * @param {object|null} s.analysis - 解析用音声の audioStats() + { audioSec, sampleRate, resampleMs, detectMs }
  * @param {Array|null} s.pitchFrames - ピッチ検出の結果
  * @param {object|null} s.convert - 最後の変換で実際に使われた値
- *   { source:'recording'|'sample', ok:boolean|null, error?, a4, bpm, endSec, smoothedFrames, noteList, notesJson, ly, logs, renderError }
+ *   { source:'recording'（サンプル旋律も録音として扱う）, ok:boolean|null, error?, a4, bpm, endSec, smoothedFrames, noteList, notesJson, ly, logs, renderError }
  * @returns {string}
  */
 export function buildDebugReport(s) {
@@ -185,8 +185,6 @@ export function buildDebugReport(s) {
     L.push(`最後の変換: 失敗 — ${c.error}`);
   } else if (c.renderError) {
     L.push(`最後の変換: .ly と MIDI は成功、描画に失敗 — ${c.renderError}`);
-  } else if (c.source === 'sample') {
-    L.push(`最後の変換: 成功(入力元: サンプル旋律 / BPM ${c.bpm})`);
   } else {
     L.push(`最後の変換: 成功(入力元: 録音 / 基準 A4 = ${c.a4} Hz / BPM ${c.bpm} / endSec ${c.endSec.toFixed(3)} 秒)`);
   }
@@ -195,6 +193,7 @@ export function buildDebugReport(s) {
   L.push('', '=== 1. 録音 ===');
   if (s.recording) {
     const r = s.recording;
+    if (r.source) L.push(`入力: ${r.source}`);
     L.push(`長さ: ${r.durationSec.toFixed(3)} 秒`);
     L.push(`サンプルレート: ${r.sampleRate} Hz(チャンネル数 ${r.channels})`);
     L.push(`最大音量: ${amp(r.peak)}`);
@@ -239,8 +238,6 @@ export function buildDebugReport(s) {
     L.push(formatRuns(runLengthEncode(labels)) || '(空)');
     const before = pitchLabels && labelA4 === c.a4 ? countTransitions(pitchLabels) : null;
     L.push(`切り替わり: ${after} 回${before !== null ? `(平滑化の前: ${before} 回)` : ''}`);
-  } else if (c && c.source === 'sample') {
-    L.push('サンプル旋律は量子化済みの notes.json を使うため、この段はありません。');
   } else {
     L.push('まだ変換していません。「楽譜にする」か「再変換してデバッグ更新」を押すと表示されます。');
   }
@@ -250,8 +247,6 @@ export function buildDebugReport(s) {
   if (c && c.noteList) {
     L.push(`音符: ${c.noteList.length} 個`);
     L.push(...(c.noteList.length ? formatNoteList(c.noteList) : ['(音符なし。音が検出できなかったか、短すぎる音だけでした)']));
-  } else if (c && c.source === 'sample') {
-    L.push('サンプル旋律は量子化済みの notes.json を使うため、この段はありません。');
   } else {
     L.push('まだ変換していません。');
   }

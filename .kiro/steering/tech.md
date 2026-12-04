@@ -20,7 +20,8 @@
 
 ## 変換パイプライン（試作 hum2score の実績値が正本。量子化と .ly 生成は reference/hum2score.py を正とする）
 
-1. 録音：getUserMedia + MediaRecorder で最大15秒。ブラウザの音声処理は切る（echoCancellation / noiseSuppression / autoGainControl をすべて false。伸ばした声を雑音として削ったり音量を揺らしたりするため）。録音した AudioBuffer は保持し、解析用に 22050Hz モノラルへリサンプル（OfflineAudioContext）。リサンプルの経路には低域通過フィルタ（BiquadFilter lowpass、1200Hz、Butterworth）をかけ、吸気音・歯擦音（1.5kHz〜）を弱める。フィルタは解析用だけで、録音の再生と WAV の保存には影響しない
+1. 録音：getUserMedia + MediaRecorder で最大60秒（recorder.js の MAX_DURATION_SEC。この長さで自動停止する）。ブラウザの音声処理は切る（echoCancellation / noiseSuppression / autoGainControl をすべて false。伸ばした声を雑音として削ったり音量を揺らしたりするため）。録音した AudioBuffer は保持し、解析用に 22050Hz モノラルへリサンプル（OfflineAudioContext）。リサンプルの経路には低域通過フィルタ（BiquadFilter lowpass、1200Hz、Butterworth）をかけ、吸気音・歯擦音（1.5kHz〜）を弱める。フィルタは解析用だけで、録音の再生と WAV の保存には影響しない
+   - サンプル旋律：assets/furusato.wav（鼻歌の「ふるさと」、36秒、22050Hz モノラル 16bit に変換して同梱。元の 44.1kHz と、検出される音符列・notes.json が同じことを確認済み）。「サンプルを試す」で、マイクの録音の代わりに読み込んで「現在の録音」にする（録音の再生・解析・楽譜・デバッグ・WAV の保存はすべてこの音）。録音の上限はマイクだけの制限で、サンプルの36秒はそのまま変換する。読み込んだとき BPM 欄をこの録音のテンポ 81 にする（自動推定ではなく、サンプル固有の値）
 2. f0 抽出：YIN 方式（自己相関の最大ピーク方式から置き換えた。試作は librosa.pyin を使っていた）
    - フレーム長 2048、ホップ 256（≒11.6ms）。フレームの時刻は窓の中心
    - 対象域 C2–C6（65.4–1050Hz）。上限は以前 C7（2093Hz）だったが、実声（歌詞付きの歌唱）でフレーズ間の吸気音（1.5〜2.0kHz）を音符（MIDI 91 以上）と誤認したため C6 の少し上に下げた

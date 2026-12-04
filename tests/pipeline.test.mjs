@@ -147,11 +147,11 @@ check('一本道: ピッチ検出の結果(pitchFrames)を変更しない', J(pi
   check('失敗: endSec が NaN なら例外', msg !== null && /endSec/.test(msg), msg ?? '');
 }
 
-// ── 15 秒の録音(最大長)の変換時間。Node 上の実測 ──
+// ── 60 秒の録音(マイク録音の最大長)の変換時間。Node 上の実測 ──
 {
-  // ド レ ミ ファ ミ レ を 0.5 秒ずつ 29 音 + 末尾に無音 0.5 秒 = 15 秒
+  // ド レ ミ ファ ミ レ を 0.5 秒ずつ 119 音 + 末尾に無音 0.5 秒 = 60 秒
   const pattern = [60, 62, 64, 65, 64, 62];
-  const parts = Array.from({ length: 29 }, (_, i) => [pattern[i % pattern.length], 0.5]);
+  const parts = Array.from({ length: 119 }, (_, i) => [pattern[i % pattern.length], 0.5]);
   parts.push([null, 0.5]);
   const long = synth(parts);
   const t0 = performance.now();
@@ -162,11 +162,11 @@ check('一本道: ピッチ検出の結果(pitchFrames)を変更しない', J(pi
   const d = buildScoreData(list, 120, long.length / SR);
   const t3 = performance.now();
   const ms = (x) => Math.round(x);
-  console.log(`INFO  15 秒(${(long.length / SR).toFixed(1)} 秒)の変換時間(Node): ピッチ検出 ${ms(t1 - t0)}ms / 音符化 ${ms(t2 - t1)}ms / 量子化+.ly+MIDI ${ms(t3 - t2)}ms (量子化 ${ms(d.timings.quantizeMs)} / .ly ${ms(d.timings.lilypondMs)} / MIDI ${ms(d.timings.midiMs)})`);
+  console.log(`INFO  60 秒(${(long.length / SR).toFixed(1)} 秒)の変換時間(Node): ピッチ検出 ${ms(t1 - t0)}ms / 音符化 ${ms(t2 - t1)}ms / 量子化+.ly+MIDI ${ms(t3 - t2)}ms (量子化 ${ms(d.timings.quantizeMs)} / .ly ${ms(d.timings.lilypondMs)} / MIDI ${ms(d.timings.midiMs)})`);
   const sounding = d.notesJson.notes.filter(n => n.note !== -1);
-  check('15 秒の録音: 29 音が、4 ユニットずつの 4 分音符に量子化される(.ly と MIDI も作れる)',
-    sounding.length === 29 && sounding.every(n => n.dur_u === 4) && d.ly.length > 0 && d.midiBytes.length > 0, `${sounding.length} 音 ${J(sounding.slice(0, 3))}…`);
-  check('15 秒の録音: 検出から .ly・MIDI までが 20 秒以内(退行の目安)', (t3 - t0) < 20000, `${ms(t3 - t0)}ms`);
+  check('60 秒の録音: 119 音が、4 ユニットずつの 4 分音符に量子化される(.ly と MIDI も作れる)',
+    sounding.length === 119 && sounding.every(n => n.dur_u === 4) && d.ly.length > 0 && d.midiBytes.length > 0, `${sounding.length} 音 ${J(sounding.slice(0, 3))}…`);
+  check('60 秒の録音: 検出から .ly・MIDI までが 20 秒以内(退行の目安)', (t3 - t0) < 20000, `${ms(t3 - t0)}ms`);
 }
 
 // ── ConversionError の種類(画面の表示言語で理由を選ぶため)。メッセージは変えない ──

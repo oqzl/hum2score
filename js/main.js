@@ -18,31 +18,21 @@ import * as pipeline from './pipeline.js';
 import * as debugView from './debug.js';
 import * as i18n from './i18n.js';
 
-// サンプル旋律データ（かえるのうた7音）。notes.json 形式：{ bpm, notes: [{ note, start_u, dur_u }] }
-// note: MIDI ノート番号（休符は -1）、start_u/dur_u: 16分音符単位。BPM は画面の入力を使う
-const SAMPLE_NOTES = {
-  bpm: 120,
-  notes: [
-    { note: 60, start_u: 0,  dur_u: 4 },  // C4 四分音符
-    { note: 62, start_u: 4,  dur_u: 4 },  // D4 四分音符
-    { note: 64, start_u: 8,  dur_u: 4 },  // E4 四分音符
-    { note: 65, start_u: 12, dur_u: 4 },  // F4 四分音符
-    { note: 64, start_u: 16, dur_u: 4 },  // E4 四分音符
-    { note: 62, start_u: 20, dur_u: 4 },  // D4 四分音符
-    { note: 60, start_u: 24, dur_u: 8 }   // C4 二分音符
-  ]
-};
+// サンプル旋律（ふるさと）：鼻歌を録った WAV。「サンプル旋律で試す」で、マイクの録音の代わりに読み込む（録音のステップだけを差し替え、
+// 解析・変換・再生・デバッグは録音と同じ経路を通る）。bpm はこの録音のテンポ。読み込んだときに BPM 欄へ入れる（自動推定ではなく、サンプルの固定値）
+// ファイルは 22050Hz モノラル 16bit に変換して同梱した（元の 44.1kHz と、検出される音符列・notes.json が同じことを確認済み）。
+// 長さ 36 秒。録音の上限（マイクだけの制限）は受けない
+const SAMPLE = { url: 'assets/furusato.wav', name: 'furusato.wav', bpm: 81 };
 
 // ───────────────────────── 状態 ─────────────────────────
 let recordedAudio = null;   // 録音（AudioBuffer）。変換に失敗しても捨てない
-let playbackAudio = null;   // 「録音を再生」で流す音（AudioBuffer）。録音したらその録音、サンプル旋律を読み込んだらサンプルの音
-                            // （再生する音だけを差し替える。解析・変換・デバッグ・WAV の保存は recordedAudio のまま）
+let recordingSource = null; // 録音の入力元 'mic' | 'sample'（デバッグ表示のための観測）
 let pitchFrames = null;     // ピッチ検出の結果。録音ごとに 1 回だけ作る
 let analyzedSec = null;     // 解析した音声の長さ（秒）。量子化の endSec に必ず渡す
 let analyzing = false;      // 録音を解析している途中か
 let noteListCache = null;   // { a4, list } 基準ピッチごとの音符列。BPM を変えても作り直さない
 let score = null;           // 表示中・ダウンロードできる楽譜 { source, notesJson, ly, midiBytes, svg }
-let activeSource = null;    // 最後に変換を始めた入力元 'recording' | 'sample'。BPM や基準ピッチの変更で作り直す対象
+let activeSource = null;    // 最後に変換を始めた入力元 'recording'（サンプル旋律も録音として扱う）。BPM や基準ピッチの変更で作り直す対象
 let converting = false;     // 変換（描画まで）の途中か
 let convertSeq = 0;         // 古い変換結果が、新しい操作の結果を上書きしないための番号
 let analysisId = 0;         // 古い解析結果が、新しい録音を上書きしないための番号
@@ -229,7 +219,7 @@ async function analyzeRecording() {
     pitchFrames = frames;
     analyzedSec = samples.length / recorder.ANALYSIS_SAMPLE_RATE;
     // デバッグ表示のための観測(音量を測るだけ。解析の結果には影響しない)
-    recordingStats = debugView.recordingStats(recordedAudio);
+    recordingStats = { ...debugView.recordingStats(recordedAudio), source: recordingSource === 'sample' ? `サンプル旋律（${SAMPLE.name}）` : 'マイクの録音' };
     analysisStats = { ...debugView.audioStats(samples), audioSec: analyzedSec, sampleRate: recorder.ANALYSIS_SAMPLE_RATE, resampleMs: t1 - t0, detectMs: t3 - t2 };
     debug.analysisCount++;
     debug.timings = { audioSec: analyzedSec, resampleMs: t1 - t0, detectMs: t3 - t2 };
@@ -390,40 +380,61 @@ async function convertFromRecording() {
   }
 }
 
-/** サンプル旋律 → 楽譜（量子化済みの notes.json から、同じ経路で .ly・MIDI・SVG にする） */
-async function showSample() {
-  const bpm = readBpm();
-  if (bpm === null) {
-    setConvertStatus(BPM_REASON.key, BPM_REASON.params, true);
+/**
+ * 前の録音の解析結果と楽譜を破棄する（新しい録音・サンプルの結果とまぎれないように）。録音そのものは呼び出し側が差し替える
+ */
+function discardAnalysis() {
+  analysisId++;
+  pitchFrames = null;
+  analyzedSec = null;
+  analyzing = false;
+  noteListCache = null;
+  recordingStats = null;
+  analysisStats = null;
+  pitchSummary.hidden = true;
+  resetScore();
+  renderDebug();
+}
+
+/**
+ * 「サンプル旋律で試す」：サンプルの WAV を読み込み、マイクの録音の代わりに「現在の録音」にする。
+ * そのあとは録音と同じ経路（解析 → 楽譜にする）をそのまま通す。BPM はサンプルのテンポにする。
+ * 読み込みに失敗したら理由を 1 行出し、それまでの録音と楽譜はそのまま残す。
+ */
+async function loadSample() {
+  if (!btnStop.hidden) return; // 録音中は読み込まない
+  btnSample.disabled = true;
+  btnRecord.disabled = true;
+  micError.hidden = true;
+  recordError.hidden = true;
+  const prevStatusHidden = recordStatus.hidden;
+  recordStatus.hidden = false;
+  i18n.bind(recordStatus, 'record.sampleLoading');
+  let buf;
+  try {
+    const res = await fetch(SAMPLE.url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    buf = await recorder.decodeAudioFile(await res.arrayBuffer());
+  } catch (err) {
+    console.error('サンプル旋律の読み込みエラー:', err);
+    btnSample.disabled = false;
+    btnRecord.disabled = false;
+    if (recordedAudio) i18n.bind(recordStatus, 'record.done', { sec: recordedAudio.duration.toFixed(1) });
+    else recordStatus.hidden = prevStatusHidden;
+    i18n.bind(recordErrorMessage, 'record.sampleLoadFailed');
+    btnRetryDecode.hidden = true;
+    recordError.hidden = false;
     return;
   }
-  const seq = ++convertSeq;
-  activeSource = 'sample';
-  const conv = lastConvert = { source: 'sample', ok: null, a4: null, bpm, endSec: null, smoothedFrames: null, noteList: null, notesJson: null, ly: null, logs: null, renderError: null }; // デバッグ表示のための観測
-  btnSample.disabled = true;
-  setConverting(true);
-  setScoreButtons(false);
-  setConvertStatus('status.sample');
-  try {
-    await nextFrame();
-    if (seq !== convertSeq) return;
-    const data = pipeline.buildFromNotesJson({ ...SAMPLE_NOTES, bpm });
-    useSampleForPlayback(data.notesJson); // 「録音を再生」でサンプルの音が流れるようにする（変換・描画とは別に進む）
-    conv.notesJson = data.notesJson;
-    conv.ly = data.ly;
-    conv.ok = true;
-    await showScore(data, 'sample', seq);
-  } catch (err) {
-    if (seq !== convertSeq) return;
-    showConvertFailure(err, false);
-  } finally {
-    btnSample.disabled = false;
-    if (seq === convertSeq) setConverting(false);
-  }
+  discardAnalysis();
+  recordedAudio = buf;
+  recordingSource = 'sample';
+  bpmInput.value = String(SAMPLE.bpm);
+  await onRecordingComplete({ statusKey: 'record.sampleLoaded', autoConvert: true });
 }
 
 btnConvert.addEventListener('click', convertFromRecording);
-btnSample.addEventListener('click', showSample);
+btnSample.addEventListener('click', loadSample);
 setConvertStatus(idleStatus()); // 初期表示も、言語の切り替えで書き直せるように bind する
 
 // BPM の変更: 保持している音符列から再量子化して、表示を更新する（録音は再解析しない）
@@ -434,7 +445,6 @@ bpmInput.addEventListener('change', () => {
     return;
   }
   if (activeSource === 'recording') convertFromRecording();
-  else if (activeSource === 'sample') showSample();
   else setConvertStatus(idleStatus());
 });
 
@@ -609,19 +619,8 @@ btnRecord.addEventListener('click', async () => {
     micError.hidden = true;
     recordError.hidden = true;
     playbackRow.hidden = true;
-    playbackAudio = null;
-    sampleAudioSeq++; // 作りかけのサンプルの音は使わない
-    // 前の録音の解析結果と楽譜は破棄する（新しい録音の結果とまぎれないように）
-    analysisId++;
-    pitchFrames = null;
-    analyzedSec = null;
-    analyzing = false;
-    noteListCache = null;
-    recordingStats = null;
-    analysisStats = null;
-    pitchSummary.hidden = true;
-    resetScore();
-    renderDebug();
+    btnSample.disabled = true; // 録音中はサンプルを読み込まない
+    discardAnalysis();
     setConvertStatus('status.recording');
 
     await recorder.start(
@@ -629,7 +628,7 @@ btnRecord.addEventListener('click', async () => {
         i18n.bind(recordStatus, 'record.elapsed', { sec: elapsed });
       },
       () => {
-        // 15秒自動停止
+        // 上限（recorder.MAX_DURATION_SEC）で自動停止
         i18n.bind(recordStatus, 'record.maxReached');
         finishRecording();
       }
@@ -637,6 +636,7 @@ btnRecord.addEventListener('click', async () => {
     startWaveform();
   } catch (err) {
     console.error('録音エラー:', err);
+    btnSample.disabled = false;
     stopWaveform();
     waveform.hidden = true;
     btnRecord.disabled = false;
@@ -657,7 +657,7 @@ btnRecord.addEventListener('click', async () => {
   }
 });
 
-// 録音停止（停止ボタンと 15 秒の自動停止で共通）。失敗しても画面を固めず、理由を表示する。
+// 録音停止（停止ボタンと上限での自動停止で共通）。失敗しても画面を固めず、理由を表示する。
 async function finishRecording() {
   btnStop.disabled = true;
   stopWaveform();
@@ -665,6 +665,7 @@ async function finishRecording() {
   recordError.hidden = true;
   try {
     recordedAudio = await recorder.stop();
+    recordingSource = 'mic';
     onRecordingComplete();
   } catch (err) {
     onRecordingFailed(err);
@@ -683,6 +684,7 @@ function onRecordingFailed(err) {
   btnStop.disabled = false;
   btnStop.hidden = true;
   btnRetryDecode.disabled = false;
+  btnSample.disabled = false;
   playbackRow.hidden = true;
 
   const reason = { key: err && err.name === 'EncodingError' ? 'record.reasonDecode' : 'record.reasonOther' };
@@ -702,21 +704,23 @@ btnRetryDecode.addEventListener('click', async () => {
   recordError.hidden = true;
   try {
     recordedAudio = await recorder.decodeRecording();
+    recordingSource = 'mic';
     onRecordingComplete();
   } catch (err) {
     onRecordingFailed(err);
   }
 });
 
-// 録音完了時の処理
-function onRecordingComplete() {
+// 録音完了時の処理（マイクの録音と、サンプル旋律の読み込みで共通）。autoConvert なら解析のあとそのまま楽譜にする
+async function onRecordingComplete({ statusKey = 'record.done', autoConvert = false } = {}) {
   btnRecord.disabled = false;
   btnRecord.hidden = false;
   btnStop.disabled = false;  // 次回録音のために戻す
   btnStop.hidden = true;
+  btnSample.disabled = false;
   recordError.hidden = true;
-  i18n.bind(recordStatus, 'record.done', { sec: recordedAudio.duration.toFixed(1) });
-  playbackAudio = recordedAudio; // 「録音を再生」は、いま録った音
+  recordStatus.hidden = false;
+  i18n.bind(recordStatus, statusKey, { sec: recordedAudio.duration.toFixed(1) });
   playbackRow.hidden = false;
   console.log('録音完了:', recordedAudio.duration, '秒', recordedAudio.sampleRate, 'Hz');
 
@@ -724,33 +728,17 @@ function onRecordingComplete() {
   window.recordedAudio = recordedAudio;
   window.recorder = recorder;
   updateDebugControls(); // 解析が失敗しても、録音は保存できる
-  analyzeRecording();
-}
-
-/**
- * サンプル旋律の音を作り、「録音を再生」の対象をそれに差し替える（サンプルを「現在の録音」として聞けるように）。
- * 作っている間に録音し直したら、作った音は使わない。失敗しても変換・楽譜の表示には影響しない
- */
-let sampleAudioSeq = 0;
-async function useSampleForPlayback(notesJson) {
-  const mySeq = ++sampleAudioSeq;
-  try {
-    const buf = await player.renderNotesAudio(notesJson);
-    if (mySeq !== sampleAudioSeq) return;
-    playbackAudio = buf;
-    playbackRow.hidden = false;
-  } catch (err) {
-    console.error('サンプルの音を作れませんでした:', err);
-  }
+  await analyzeRecording();
+  if (autoConvert && pitchFrames) await convertFromRecording();
 }
 
 // 録音再生
 btnPlayRecording.addEventListener('click', async () => {
-  if (!playbackAudio) return;
+  if (!recordedAudio) return;
   try {
     btnPlayRecording.disabled = true;
     i18n.bind(btnPlayRecording, 'btn.playingRecording');
-    await recorder.playBack(playbackAudio);
+    await recorder.playBack(recordedAudio);
   } catch (err) {
     console.error('再生エラー:', err);
   } finally {
@@ -852,7 +840,7 @@ debugWav.addEventListener('click', downloadRecordingWav);
 
 console.log('Hum2Score Lite 起動完了');
 // コンソールから参照できるよう公開（実測や確認用）
-window.SAMPLE_NOTES = SAMPLE_NOTES;
+window.SAMPLE = SAMPLE;
 window.getDebugState = () => ({
   analysisCount: debug.analysisCount,
   convertCount: debug.convertCount,

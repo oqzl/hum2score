@@ -129,19 +129,17 @@ const section = (text, n) => {
   check('6 生成: LilyPond のログと、警告・エラーの件数(なし)', s6.includes('GNU LilyPond 2.26.0') && s6.includes('警告・エラーらしい行: なし'));
 }
 
-// ── レポート: サンプル旋律 ──
+// ── レポート: 録音の入力元(マイク / サンプル旋律の WAV) ──
 {
-  const sample = buildFromNotesJson({ bpm: 90, notes: [[60, 0, 4], [62, 4, 4], [64, 8, 4], [65, 12, 4], [64, 16, 4], [62, 20, 4], [60, 24, 8]].map(([note, start_u, dur_u]) => ({ note, start_u, dur_u })) });
-  const text = buildDebugReport({
-    now: new Date(0), settings: { a4: 440, bpm: 90, a4Text: '440', bpmText: '90' },
-    recording: null, analysis: null, pitchFrames: null,
-    convert: { source: 'sample', ok: true, a4: null, bpm: 90, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: ['Success: compilation successfully completed'], renderError: null },
-  });
-  check('サンプル旋律: 最後の変換が「入力元: サンプル旋律」になる', text.includes('最後の変換: 成功(入力元: サンプル旋律 / BPM 90)'));
-  check('サンプル旋律: 録音・ピッチ検出はなし、平滑化・音符化は「この段はありません」', section(text, 1).includes('録音はありません') && section(text, 2).includes('まだありません') && section(text, 3).includes('この段はありません') && section(text, 4).includes('この段はありません'));
-  check('サンプル旋律: notes.json(7 音、bpm 90)と .ly の全文が出る', section(text, 5).includes('"bpm": 90') && (section(text, 5).match(/"note"/g) || []).length === 7 && section(text, 6).includes('c4 d4 e4 f4 |') && section(text, 6).includes('\\tempo 4 = 90'));
+  const base = { now: new Date(0), settings: { a4: 440, bpm: 81, a4Text: '440', bpmText: '81' }, analysis: null, pitchFrames: null, convert: null };
+  const rec = { durationSec: 36, sampleRate: 22050, channels: 1, peak: 0.5, meanAbs: 0.1, rms: 0.15 };
+  const sampleText = buildDebugReport({ ...base, recording: { ...rec, source: 'サンプル旋律（furusato.wav）' } });
+  check('入力元: サンプル旋律を読み込んだときは、1. 録音に「入力: サンプル旋律（furusato.wav）」と長さが出る', section(sampleText, 1).includes('入力: サンプル旋律（furusato.wav）') && section(sampleText, 1).includes('長さ: 36.000 秒'));
+  const micText = buildDebugReport({ ...base, recording: { ...rec, source: 'マイクの録音' } });
+  check('入力元: マイクの録音は「入力: マイクの録音」', section(micText, 1).includes('入力: マイクの録音'));
+  const noSource = buildDebugReport({ ...base, recording: rec });
+  check('入力元が無ければ「入力:」の行は出さない', !section(noSource, 1).includes('入力:'));
 }
-
 // ── レポート: 失敗(無音の録音) ──
 {
   const frames = detectPitch(synth([[null, 2.0]]));
@@ -165,11 +163,11 @@ const section = (text, n) => {
 {
   const sample = buildFromNotesJson({ bpm: 120, notes: [{ note: 60, start_u: 0, dur_u: 4 }] });
   const base = { now: new Date(0), settings: { a4: 440, bpm: 120, a4Text: '440', bpmText: '120' }, recording: null, analysis: null, pitchFrames: null };
-  const warn = buildDebugReport({ ...base, convert: { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: ['programming error: something', 'warning: Barcheck failed at: 3/4', 'Success: compilation successfully completed'], renderError: null } });
+  const warn = buildDebugReport({ ...base, convert: { source: 'recording', ok: true, a4: 440, bpm: 120, endSec: 2, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: ['programming error: something', 'warning: Barcheck failed at: 3/4', 'Success: compilation successfully completed'], renderError: null } });
   check('ログ: 警告・エラーらしい行を件数と一緒に取り出し、ログ全体も出す', section(warn, 6).includes('警告・エラーらしい行: 2 件') && section(warn, 6).includes('  ! warning: Barcheck failed at: 3/4') && section(warn, 6).includes('Success: compilation successfully completed'));
-  const renderErr = buildDebugReport({ ...base, convert: { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: null, renderError: 'TypeError: Failed to fetch' } });
+  const renderErr = buildDebugReport({ ...base, convert: { source: 'recording', ok: true, a4: 440, bpm: 120, endSec: 2, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: null, renderError: 'TypeError: Failed to fetch' } });
   check('描画の失敗: 「.ly と MIDI は成功、描画に失敗」と理由が出て、.ly は残る', renderErr.includes('最後の変換: .ly と MIDI は成功、描画に失敗 — TypeError: Failed to fetch') && section(renderErr, 6).includes('描画エラー: TypeError: Failed to fetch') && section(renderErr, 6).includes('\\version "2.26.0"'));
-  const pending = buildDebugReport({ ...base, convert: { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: null, renderError: null } });
+  const pending = buildDebugReport({ ...base, convert: { source: 'recording', ok: true, a4: 440, bpm: 120, endSec: 2, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: null, renderError: null } });
   check('ログ: 描画がまだのときは、その旨を書く', section(pending, 6).includes('描画を実行していない、またはまだ終わっていない'));
 }
 
@@ -180,7 +178,7 @@ const section = (text, n) => {
   const multi = new Error('RuntimeError: memory access out of bounds\n    at wasm-function[1234]\n    at compile (lilypond.js:1)');
   const f = describeRenderFailure(multi, sample.ly, 1234.6);
   check('describeRenderFailure: メッセージは改行を含む全文、.ly と時間もそのまま', f.message === multi.message && f.message.includes('wasm-function[1234]') && f.ly === sample.ly && f.elapsedMs === 1234.6 && typeof f.stack === 'string');
-  const text = buildDebugReport({ ...base, convert: { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: null, renderError: 'RuntimeError: memory access out of bounds', renderFailure: f } });
+  const text = buildDebugReport({ ...base, convert: { source: 'recording', ok: true, a4: 440, bpm: 120, endSec: 2, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: null, renderError: 'RuntimeError: memory access out of bounds', renderFailure: f } });
   const s6 = section(text, 6);
   check('描画の例外: フェーズ6に 1 行の理由とは別に、メッセージ全文(複数行)が残る', s6.includes('描画エラー: RuntimeError: memory access out of bounds\n') && s6.includes('--- 例外のメッセージ全文 ---\nRuntimeError: memory access out of bounds\n    at wasm-function[1234]\n    at compile (lilypond.js:1)'));
   check('描画の例外: 描画しようとした .ly の全文が残る', s6.includes('--- 描画しようとした .ly の全文 ---\n' + sample.ly.replace(/\n$/, '')));
@@ -191,14 +189,14 @@ const section = (text, n) => {
   check('Error でない物が投げられても、中身が読める(空にならない)', obj.message.includes('abort') && obj.message.includes('7'));
   const empty = describeRenderFailure(new Error(''), 'x', 5);
   check('メッセージが空の例外でも、空欄にならない', empty.message.length > 0);
-  const ok = buildDebugReport({ ...base, convert: { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: ['Success'], renderError: null } });
+  const ok = buildDebugReport({ ...base, convert: { source: 'recording', ok: true, a4: 440, bpm: 120, endSec: 2, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly, logs: ['Success'], renderError: null } });
   check('成功時は例外欄を出さない', !section(ok, 6).includes('例外のメッセージ全文'));
 }
 // ── 描画の再試行の記録 ──
 {
   const sample = buildFromNotesJson({ bpm: 120, notes: [{ note: 60, start_u: 0, dur_u: 4 }] });
   const base = { now: new Date(0), settings: { a4: 440, bpm: 120, a4Text: '440', bpmText: '120' }, recording: null, analysis: null, pitchFrames: null };
-  const conv = { source: 'sample', ok: true, a4: null, bpm: 120, endSec: null, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly };
+  const conv = { source: 'recording', ok: true, a4: 440, bpm: 120, endSec: 2, smoothedFrames: null, noteList: null, notesJson: sample.notesJson, ly: sample.ly };
   const first = describeRenderFailure(new Error('RuntimeError: unreachable\n    at wasm-function[9]'), sample.ly, 812);
   const okAfter = buildDebugReport({ ...base, convert: { ...conv, logs: ['Success'], renderError: null, renderFirstFailure: first } });
   check('再試行で成功: 1 回目の失敗と全文がフェーズ6に残り、「成功」と書く', section(okAfter, 6).includes('1 回目の描画は失敗(812 ms)。コンパイラを作り直して再試行した結果、成功') && section(okAfter, 6).includes('--- 1 回目の例外のメッセージ全文 ---\nRuntimeError: unreachable\n    at wasm-function[9]'));

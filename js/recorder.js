@@ -4,7 +4,8 @@
  * 入力 → 出力：マイク → Float32Array (22050Hz)
  */
 
-const MAX_DURATION_SEC = 15;
+/** マイク録音の最大長（秒）。この長さで自動停止する。サンプル旋律の読み込みには関係しない */
+export const MAX_DURATION_SEC = 60;
 
 /** 解析用にリサンプルするサンプルレート(Hz)。解析した音声の長さ(秒) = サンプル数 / この値 */
 export const ANALYSIS_SAMPLE_RATE = 22050;
@@ -23,7 +24,7 @@ let autoStopTimeoutId = null;
 /**
  * 録音を開始する
  * @param {function} onTick - 毎秒呼ばれる ({ elapsed: number }) コールバック
- * @param {function} onAutoStop - 15秒で自動停止したときのコールバック
+ * @param {function} onAutoStop - 上限（MAX_DURATION_SEC 秒）で自動停止したときのコールバック
  * @returns {Promise<void>}
  * @throws {Error} セキュアコンテキストでない、または getUserMedia 利用不可
  */
@@ -92,7 +93,7 @@ export async function start(onTick, onAutoStop) {
     if (onTick) onTick({ elapsed });
   }, 500);
 
-  // 15秒自動停止
+  // 上限で自動停止
   autoStopTimeoutId = setTimeout(async () => {
     if (mediaRecorder && mediaRecorder.state === 'recording') {
       if (onAutoStop) onAutoStop();
@@ -127,6 +128,20 @@ let pendingBlob = null;
 /** デコード待ちの録音データがあるか（失敗後の再試行ができるか） */
 export function hasPendingRecording() {
   return pendingBlob !== null;
+}
+
+/**
+ * 音声ファイル（WAV など）の中身を AudioBuffer にする。サンプル旋律の読み込みに使う
+ * @param {ArrayBuffer} arrayBuffer
+ * @returns {Promise<AudioBuffer>}
+ */
+export async function decodeAudioFile(arrayBuffer) {
+  const audioCtx = new AudioContext();
+  try {
+    return await audioCtx.decodeAudioData(arrayBuffer);
+  } finally {
+    await audioCtx.close().catch(() => {});
+  }
 }
 
 /**
