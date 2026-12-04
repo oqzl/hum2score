@@ -5,7 +5,7 @@
 
 ## 使い方
 
-1. [公開URL]() を開く（GitHub Pages）
+1. [公開URL](https://oqzl.github.io/hum2score/) を開く（GitHub Pages）
 2. 「録音を開始」ボタンを押してマイクに鼻歌を歌う（最大15秒）
 3. 「楽譜にする」ボタンを押すと楽譜（SVG）が表示される
 4. BPM を変えると音価だけが再計算される
